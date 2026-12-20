@@ -1027,7 +1027,7 @@ def _run_task(task: dict):
             if name in taken:
                 if task.get("conflict") == "skip":
                     _update_file(f["id"], status="skipped", mode="", progress=100,
-                                 probed=1, final_name=name,
+                                 size_done=size, probed=1, final_name=name,
                                  finished_at=time.time())
                     db.bump_cross_dirs(tid, rel, skipped=1)
                     db.refresh_cross_counts(tid)
@@ -1118,7 +1118,7 @@ def _run_task(task: dict):
                 if name in taken:
                     if task.get("conflict") == "skip":
                         _update_file(f["id"], status="skipped", progress=100,
-                                     probed=1, final_name=name,
+                                     size_done=size, probed=1, final_name=name,
                                      finished_at=time.time())
                         db.bump_cross_dirs(tid, rel, skipped=1)
                         _maybe_counts()
@@ -1397,6 +1397,18 @@ def instant_matrix() -> dict:
 
 
 # ---------- 任务面板视图 ----------
+def _cross_progress(complete: bool, done_size: int, total_size: int,
+                    done_files: int, total_files: int) -> float:
+    """跨盘进度按大小计算；没有大小时（空目录/0 字节）才退回按文件数量。"""
+    if complete:
+        return 100.0
+    if total_size > 0:
+        return round(min(100.0, max(0.0, 100.0 * done_size / total_size)), 2)
+    if total_files > 0:
+        return round(min(100.0, max(0.0, 100.0 * done_files / total_files)), 2)
+    return 0.0
+
+
 def _node_from_row(r: dict, task_status: str = "", active: dict | None = None) -> dict:
     name = str(r.get("final_name") or r.get("name") or "")
     if int(r.get("is_dir") or 0):
@@ -1440,8 +1452,8 @@ def _node_from_row(r: dict, task_status: str = "", active: dict | None = None) -
             "counts": {"total": total, "done": done, "failed": failed,
                        "skipped": skipped},
             "size_total": size_total, "size_done": size_done,
-            "progress": (100.0 if st == "done"
-                         else (100.0 * (done + skipped) / total if total else 0)),
+            "progress": _cross_progress(st == "done", size_done, size_total,
+                                        done + skipped, total),
             "bar_status": bar,
             "mode": str((active or {}).get("mode") or ""),
             "speed": (float(active.get("speed") or 0) if active else None),
@@ -1671,6 +1683,8 @@ def view(group="running", page=1, page_size=15, drive=None) -> dict:
                 mode = db.cross_running_mode(t["id"])
             except Exception:
                 mode = ""
+        _total_size = int(t.get("total_size") or 0)
+        _done_size = int(t.get("done_size") or 0)
         items.append({
             "id": str(t["id"]),
             "kind": "cross",
@@ -1683,11 +1697,11 @@ def view(group="running", page=1, page_size=15, drive=None) -> dict:
             "instant_count": instant_n,
             "relay_count": relay_n,
             "status": display_st,
-            "progress": (100.0 if complete
-                         else (100.0 * (done + skipped) / total if total else 0)),
+            "progress": _cross_progress(complete, _done_size, _total_size,
+                                        done + skipped, total),
             "speed": float(t.get("speed") or 0) if display_st == "running" else None,
-            "size_done": int(t.get("done_size") or 0),
-            "size_total": int(t.get("total_size") or 0),
+            "size_done": _done_size,
+            "size_total": _total_size,
             "size_mode": "fraction",
             "files_total": total,
             "files_done": done,

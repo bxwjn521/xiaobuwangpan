@@ -1485,7 +1485,9 @@ function crossRowStatus(t){
 
 function crossRowSpeedText(t){
   if(!t || (t.status || 'pending') !== 'running') return '';
-  return (Number(t.speed || 0) / 1024 / 1024).toFixed(2) + ' MB/s';
+  var sp = Number(t.speed || 0);
+  if(!(sp > 0)) return '';
+  return (sp / 1024 / 1024).toFixed(2) + ' MB/s';
 }
 
 function tkApplyRowState(el, t){

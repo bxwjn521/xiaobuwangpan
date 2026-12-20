@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1960
-基线提交：017d727（v1959）
+当前版本：v1961
+基线提交：eebae50（v1960）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1960 | （本提交） | 调整跨盘转存「已完成」分类状态栏：`static/js/taskpanel.js` 的 `crossRowStatus()` 在跨盘已完成页先判断是否全部完成（`files_done + files_skipped >= files_total`，空目录按状态），全部完成才显示「完成」，部分完成的顶层任务/目录状态留空，不再显示「秒传 x/秒传」；缓存版本 `taskpanel.js?v=20261220t2`。版本升 1.1.23。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1961 | （本提交） | 跨盘转存进度/速度显示优化：①`app/cross_tasks.py` 新增 `_cross_progress()`，顶层任务与目录行进度统一按大小 `size_done/size_total` 计算（空目录/0 字节才回退按文件数量），不再按完成文件数计算；秒传/跳过文件计入已完成大小；②`app/db.py` 的 `refresh_cross_counts` 与 `cross_dir_aggs` 将 `skipped` 文件计入 `done_size/size_done`；③`static/js/taskpanel.js` 的 `crossRowSpeedText()` 在速度 ≤0 或非 running 状态时返回空，不再显示 0.00 MB/s；缓存版本 `taskpanel.js?v=20261220t3`。版本升 1.1.24。`app/cross_tasks.py`、`app/db.py`、`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1960 | eebae50 | 调整跨盘转存「已完成」分类状态栏：`static/js/taskpanel.js` 的 `crossRowStatus()` 在跨盘已完成页先判断是否全部完成（`files_done + files_skipped >= files_total`，空目录按状态），全部完成才显示「完成」，部分完成的顶层任务/目录状态留空，不再显示「秒传 x/秒传」；缓存版本 `taskpanel.js?v=20261220t2`。版本升 1.1.23。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1959 | 017d727 | 修复跨盘转存第一轮秒传探测阶段状态列全部显示「队列中」：①`app/cross_tasks.py` 第一轮处理文件时先标记 `status=running, mode=checking`（目录/文件显示校验中），调用 `probe_instant_by_hash` 前切 `mode=instant`（秒传中），命中直接 done/instant，未命中恢复 `pending, mode=""` 进入第二轮；冲突跳过/失败等路径同步清空 mode，暂停中的文件不覆盖为 pending；②目录行（`dir_children`）通过 `db.cross_running_files` 找到当前活动文件后，祖先目录状态显示 running 并带上当前 mode 与速度，其余未完成目录显示 pending（队列中）。版本升 1.1.22。`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1958 | 15dc54f | 修复跨盘转存「秒传完成的没进入已完成分类」：①`app/cross_tasks.py` 的 `view()` 分类口径对齐上传任务：只要有 `files_done + files_skipped > 0`（含秒传完成）就出现在「已完成」分类，剩余未完成文件仍显示在「进行中」；分类统计 done/failed/running 同步按该口径；②`dir_children()` 在「已完成」「失败」分类中把目录行状态分别置为 done/failed，已完成树可正常展示并展开已完成子集（秒传文件显示「秒传」）。版本升 1.1.21。`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1957 | f986723 | 跨盘转存任务按列表顶部顺序执行 + 任务面板状态/速度列优化：①`app/db.py` 的 `cross_pending_tasks` 改为 `ORDER BY id DESC`，与列表顶部（最新在最上）一致；`cross_dir_aggs` 增加 paused 计数，新增 `cross_running_files` 查询当前运行文件；②`app/cross_tasks.py` 新增 `_order_cross_files_for_run`，任务内按目录树可见顺序（目录在前、名称升序、深度优先）排列文件再执行；目录行状态改为只有包含当前运行文件的路径显示 running，其余未完成目录显示 pending（队列中），支持 paused 计数；上传阶段接入 `on_stage` 回调，秒传命中时文件 mode=instant（秒传中）、未命中 mode=relay（上传中），下载/校验阶段 mode 为空（校验中）；`_maybe_counts` 刷新节流 2s→1s；③`static/js/taskpanel.js` 跨盘状态列 `.tk-spd` 只显示 队列中/校验中/上传中/秒传中/暂停中/失败 等状态，新增 `.tk-xspd` 上传速度列放在大小和百分比之间，每秒随任务与已展开子树轮询刷新；`_tkPaintRow` 同步跨盘状态；④`static/css/app.css` 调整跨盘列宽（成功计数 132px、跨盘网盘对 230px、大小 128px、速度 96px、百分比 60px、状态 64px）及移动端适配；缓存版本 `taskpanel.js?v=20261220t1`、`app.css?v=20261220k1`。`app/db.py`、`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/css/app.css`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
