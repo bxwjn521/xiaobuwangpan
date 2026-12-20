@@ -247,7 +247,7 @@ app.include_router(scrape.router, prefix="/api/scrape", tags=["scrape"])
 app.include_router(auth_route.router, prefix="/api/auth", tags=["auth"])
 app.include_router(ui_history.router, prefix="/api/ui", tags=["ui-history"])
 app.include_router(merge_route.router, prefix="/api/merge", tags=["merge"])
-app.include_router(updater_mod.router, prefix="/api/update", tags=["update"])
+app.include_router(updater_mod.router, tags=["update"])
 
 
 # 应用自有登录：账号密码 + 服务端会话（不依赖飞牛统一网关）。

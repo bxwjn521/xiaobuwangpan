@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1952
-基线提交：6959382（v1951）
+当前版本：v1953
+基线提交：a5c67f8（v1952）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1952 | （本提交） | 修复在线升级 runner 锁文件权限问题：升级锁从 `/tmp/xiaobu-update-install.lock` 改到应用数据目录 `$TRIM_PKGVAR/xiaobu-update/wangpan/install.lock`（job 传递 `install_lock`，runner 缺省回退到 `backup_dir` 同级的 `install.lock`），避免 `/tmp` 下已有 root 属主同名锁时应用账号无写权限导致升级直接失败；已用真实在线升级流程验证 1.1.15 → 1.1.16 成功。`app/updater.py`、`app/update_runner.py`、`VERSION.md` |
+| v1953 | （本提交） | 修复在线升级接口 404：`app/updater.py` 的 router 已带 `prefix="/api/update"`，`app/main.py` 注册时又重复加了一次 `/api/update` 前缀，导致实际路由变成 `/api/update/api/update/*`，弹窗显示 Not Found；改为 `app.include_router(updater_mod.router, tags=["update"])`。版本升到 1.1.17。`app/main.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1952 | a5c67f8 | 修复在线升级 runner 锁文件权限问题：升级锁从 `/tmp/xiaobu-update-install.lock` 改到应用数据目录 `$TRIM_PKGVAR/xiaobu-update/wangpan/install.lock`（job 传递 `install_lock`，runner 缺省回退到 `backup_dir` 同级的 `install.lock`），避免 `/tmp` 下已有 root 属主同名锁时应用账号无写权限导致升级直接失败；已用真实在线升级流程验证 1.1.15 → 1.1.16 成功。`app/updater.py`、`app/update_runner.py`、`VERSION.md` |
 | v1951 | 6959382 | 新增与项目1/2一致的 GitHub 在线升级模式：①新增 `VERSION`（1.1.16）与 `app/updater.py`、`app/update_runner.py`，从 `bxwjn521/xiaobuwangpan` Releases 拉取 Ed25519 签名清单 `latest.json`，校验大小/SHA256 后独立 runner 以应用账号执行停止服务→备份→替换 `app/`、`static/`、`VERSION`→启动→`/api/health` 健康检查，失败自动回滚；不改数据目录和 `bin/`/`venv/` 自带运行时；②后台默认每 6 小时静默自动升级；③网盘管理弹窗底部「登录设置」右侧新增「检查更新」按钮及在线升级弹窗；④新增 `tools/build_release.py` 构建签名 Release、`docs/update-protocol.md`；⑤`fpk/build.sh` 打包时复制 `VERSION`，`fpk/manifest` 版本升到 1.1.16。`VERSION`、`app/updater.py`、`app/update_runner.py`、`app/main.py`、`static/index.html`、`static/js/update.js`、`static/css/app.css`、`tools/build_release.py`、`docs/update-protocol.md`、`fpk/build.sh`、`fpk/manifest`、`VERSION.md` |
 | v1950 | 72caeda | 任务耗时排除暂停时间 + 天级格式：①`upload_files` 新增 `active_since/active_sec/active_segments`，哈希/上传开始记录活动段起点，暂停、完成、失败、重启等路径把当前段闭合写入 `active_segments`，恢复时新开活动段；②单文件耗时=其活动时间段并集，文件夹/子目录耗时=子树所有文件活动时间段的并集（并发重叠只算一次，暂停时间不计入），顶层行、展开子树、递归树统一按此口径；③前端 `tkFmtDur` 满 24 小时进位为 `Xd HH:MM:SS`，`.tk-dur` 列宽 130→150px 防止天级耗时被截断；缓存版本 `taskpanel.js?v=20261220s1`、`app.css?v=20261220i1`。`app/db.py`、`app/tasks.py`、`static/js/taskpanel.js`、`static/css/app.css`、`static/index.html`、`VERSION.md` |
 | v1949 | d26d00e | 任务耗时改为时间跨度（不再子文件相加）：①顶层行 `_upload_row_duration` 取子树最早 `started_at` 到最晚结束/当前时间（有未完成子文件时 end=now），`upload_tasks` 新增 `started_at`（同步聚合 + 增量取最早开始）；②展开子树 SQL 用 `MIN(started_at)`/`MAX(已完成 finished_at)` + 子文件完成数判断是否仍在进行，文件夹耗时=整体跨度；单文件仍为 started_at→finished_at/now；③递归树按目录汇总最早开始/最晚结束与未完成标记计算跨度；秒传/校验/上传时间均计入。`app/db.py`、`app/tasks.py`、`VERSION.md` |
