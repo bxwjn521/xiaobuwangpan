@@ -1503,8 +1503,11 @@ function tkApplyRowState(el, t){
   var barPct = tkRowBarPct(t) || 0;
   // 同一状态下进度只进不退（进度归 0 视为重新开始，允许复位）
   var prevSt = el.getAttribute('data-status') || '';
+  var prevMode = el.getAttribute('data-mode') || '';
+  var curMode = (t && t.mode) || '';
   var prevBar = el.getAttribute('data-bar-pct');
-  if(prevSt === st && prevBar !== null && prevBar !== '' && !isHashDisp){
+  if(prevSt === st && prevMode === curMode
+     && prevBar !== null && prevBar !== '' && !isHashDisp){
     var _pb = Number(prevBar);
     if(isFinite(_pb) && barPct < _pb && barPct > 0) barPct = _pb;
   }
@@ -1540,6 +1543,7 @@ function tkApplyRowState(el, t){
       ? tkHashCellHtml(t, isDirHash, isFileHash) : '';
   }
   el.setAttribute('data-status', st);
+  el.setAttribute('data-mode', curMode);
   el.setAttribute('data-bar-status', t.bar_status || '');
   _tkSyncToggleButton(el, st);
 }
@@ -1754,6 +1758,7 @@ function taskRowHtml(t, depth){
   return '<div class="tk-row" data-row="' + esc(String(t.rowKey || t.id)) + '"'
        + ' data-depth="' + depth + '"' + (isDirRow ? ' data-dir="1"' : '')
        + ' data-status="' + esc(String(st)) + '"'
+       + ' data-mode="' + esc(t.mode || '') + '"'
        + ' data-bar-status="' + esc(t.bar_status || '') + '"'
        + (t.task_id ? ' data-batch="' + esc(String(t.task_id)) + '"' : '')
        + (driveRaw ? ' data-drive="' + esc(driveRaw) + '"' : '')
@@ -1911,6 +1916,11 @@ function _tkBarClass(t, isDirHash, isHashDisp){
   var st = (t && t.status) || 'pending';
   if(isDirHash) return _tkFillClass(st, true);
   if(isHashDisp) return 'p-hash';
+  // 跨盘下载到本地缓存阶段使用绿色进度条
+  if(t && st === 'running' && (t.mode || '') === 'downloading'
+     && _tkFilter !== 'done' && _tkFilter !== 'failed'){
+    return 'p-down';
+  }
   // 扫描失败：淡粉色，和真正的下载失败区分；已完成页仍按完成绿显示
   if(t && t.is_dir && t.bar_status === 'scan' && _tkFilter !== 'done'){
     return 'p-scan';

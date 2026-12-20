@@ -520,9 +520,13 @@ def _speed_tick(state: dict, nbytes: int, file_id: int, task_id: int):
     state["bytes"] = 0
     state["t"] = now
     state["total"] = state.get("total", 0) + nbytes
+    fsize = int(state.get("file_size") or 0)
+    pct = round(100.0 * state["total"] / fsize, 2) if fsize > 0 else 0.0
     try:
-        _update_file(file_id, speed=spd, size_done=state["total"])
+        _update_file(file_id, speed=spd, size_done=state["total"],
+                     progress=min(99.9, max(0.0, pct)))
         db.update_cross_task(task_id, speed=spd)
+        db.refresh_cross_counts(task_id)
     except Exception:
         pass
 
@@ -548,7 +552,8 @@ def _upload_tick(state: dict, sent: int, file_id: int, task_id: int, size: int):
     state["t"] = now
     pct = round(100.0 * state["sent"] / size, 2) if size else 0.0
     try:
-        _update_file(file_id, speed=spd, progress=min(99.9, pct))
+        _update_file(file_id, speed=spd, progress=min(99.9, pct),
+                     size_done=state["sent"])
         db.update_cross_task(task_id, speed=spd)
         # 进度按大小计算：当前上传文件的 progress 实时计入任务总进度
         db.refresh_cross_counts(task_id)
@@ -605,6 +610,7 @@ def _download(source, fid: str, dest: Path, should_cancel, state: dict,
             total = 0
         if total <= 0:
             raise RuntimeError("无法获取源文件大小")
+    state["file_size"] = total
     try:
         if part.exists():
             part.unlink()
@@ -767,9 +773,12 @@ def _download(source, fid: str, dest: Path, should_cancel, state: dict,
             now = time.time()
             spd = (d - last_d) / max(0.001, now - last_t)
             last_d, last_t = d, now
+            pct = round(100.0 * d / total, 2) if total else 0.0
             try:
-                _update_file(file_id, speed=spd, size_done=d)
+                _update_file(file_id, speed=spd, size_done=d,
+                             progress=min(99.9, max(0.0, pct)))
                 db.update_cross_task(task_id, speed=spd)
+                db.refresh_cross_counts(task_id)
             except Exception:
                 pass
 
@@ -1160,7 +1169,7 @@ def _run_task(task: dict):
                 if _fc():
                     raise RuntimeError("__cancelled__")
                 _update_file(f["id"], mode="relay", total_size=size,
-                             speed=0, progress=0)
+                             speed=0, progress=0, size_done=0)
                 # 下载阶段的缓存速度清掉：上传阶段只展示上传速度
                 db.update_cross_task(tid, speed=0)
                 up = {"t": time.time(), "sent": 0, "last": 0, "by": 0}

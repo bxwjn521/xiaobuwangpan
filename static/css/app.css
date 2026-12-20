@@ -696,6 +696,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .tk-fill.p-run{background:#1890ff}
 .tk-fill.p-hash{background:linear-gradient(180deg,#D9DEE3,#A9B0B8);opacity:.55}
 .tk-fill.p-pause{background:#ff6900;opacity:.30}
+.tk-fill.p-down{background:#52c41a;opacity:.28}
 .tk-fill.p-done{background:#52c41a;opacity:.22}
 .tk-fill.p-fail{background:#ff85c0;opacity:.28}
 .tk-fill.p-scan{background:#ffd6e7;opacity:.55}
