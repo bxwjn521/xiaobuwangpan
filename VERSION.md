@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1969
-基线提交：9396d5c（v1968）
+当前版本：v1970
+基线提交：c3c2316（v1969）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1969 | （本提交） | 修复跨盘上传速度显示异常与左上角速度为 0：①`app/cross_tasks.py` 的 `_upload_tick()` 只记录已上传字节与网络事件，新增上传监控线程 `_up_monitor` 每秒按最近 10 秒已上传字节滑动窗口计算上传速度，更新文件/任务 speed、progress、size_done 并 `refresh_cross_counts()`，避免并发分片回调突发造成 177MB/s 假峰值或旧速度不更新；②新增 `_active_net_speed()`，左上角上下行速度直接取当前活动文件的实时速度（下载模式计入 down、上传/秒传模式计入 up）；③`static/js/taskpanel.js` 的 `applySnapshot()` 将左上角下载/上传速度更新移到输入框焦点判断之前，避免焦点在限速框时速度不刷新；缓存版本 `taskpanel.js?v=20261220t8`。版本升 1.1.32。`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1970 | （本提交） | 跨盘转存改为逐文件处理：`app/cross_tasks.py` 的 `_run_task()` 合并原「第一轮整批哈希/秒传探测」与「第二轮整批中转」为单个循环，按 `_order_cross_files_for_run()` 的树展示顺序从上到下逐项处理：对每个文件先校验/秒传探测，命中秒传直接完成，未命中立即下载并中转上传，处理完当前文件再进入下一项；目录行按顺序创建并标记完成；保留续跑时 `probed=1` 直接中转、冲突策略（跳过/重命名/覆盖备份）、暂停取消与失败处理逻辑；探测阶段补取到的 hash 同步写入内存对象供中转上传复用。版本升 1.1.33。`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1969 | c3c2316 | 修复跨盘上传速度显示异常与左上角速度为 0：①`app/cross_tasks.py` 的 `_upload_tick()` 只记录已上传字节与网络事件，新增上传监控线程 `_up_monitor` 每秒按最近 10 秒已上传字节滑动窗口计算上传速度，更新文件/任务 speed、progress、size_done 并 `refresh_cross_counts()`，避免并发分片回调突发造成 177MB/s 假峰值或旧速度不更新；②新增 `_active_net_speed()`，左上角上下行速度直接取当前活动文件的实时速度（下载模式计入 down、上传/秒传模式计入 up）；③`static/js/taskpanel.js` 的 `applySnapshot()` 将左上角下载/上传速度更新移到输入框焦点判断之前，避免焦点在限速框时速度不刷新；缓存版本 `taskpanel.js?v=20261220t8`。版本升 1.1.32。`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1968 | 9396d5c | 修复跨盘绿色进度条误作用到文件夹/任务行：①`app/cross_tasks.py` 的 `children()` 返回项补充 `is_dir` 字段，轮询更新树内行时目录行不会被当成文件行；②`static/js/taskpanel.js` 的 `applyChildState()` 在 `is_dir` 缺失时从 DOM `data-dir` 回填，确保 `_tkBarClass()` 的绿色 `p-down` 只应用于正在下载的具体文件行，任务/文件夹和其它任务保持原蓝色/原状态色；缓存版本 `taskpanel.js?v=20261220t7`。版本升 1.1.31。`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1967 | d7e1ab1 | 跨盘下载绿色进度条仅用于具体文件行：`static/js/taskpanel.js` 的 `_tkBarClass()` 条件增加 `!t.is_dir`，只有正在下载的具体文件行显示绿色，顶层任务/文件夹及其它任务保持原有进度条颜色；缓存版本 `taskpanel.js?v=20261220t6`。版本升 1.1.30。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1966 | 3165dc2 | 跨盘下载阶段显示正常下载百分比和绿色进度条：①`app/cross_tasks.py` 的 Range 下载 monitor 与 `_speed_tick()` 按已下载字节更新文件 `progress`（最高 99.9）并调用 `refresh_cross_counts()` 刷新任务/目录百分比；上传开始时重置 `size_done=0`，`_upload_tick()` 同步 `size_done` 为已上传字节；②`static/js/taskpanel.js` 的 `_tkBarClass()` 对 `status=running && mode=downloading` 行返回 `p-down` 绿色进度条；`tkApplyRowState()`/`taskRowHtml()` 增加 `data-mode`，阶段（下载→上传）切换时允许进度条按新阶段从 0 重新显示；③`static/css/app.css` 新增 `.tk-fill.p-down` 绿色样式；缓存版本 `taskpanel.js?v=20261220t5`、`app.css?v=20261220l1`。版本升 1.1.29。`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/css/app.css`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
