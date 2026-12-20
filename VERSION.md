@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1957
-基线提交：91ae2e2（v1956）
+当前版本：v1958
+基线提交：f986723（v1957）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1957 | （本提交） | 跨盘转存任务按列表顶部顺序执行 + 任务面板状态/速度列优化：①`app/db.py` 的 `cross_pending_tasks` 改为 `ORDER BY id DESC`，与列表顶部（最新在最上）一致；`cross_dir_aggs` 增加 paused 计数，新增 `cross_running_files` 查询当前运行文件；②`app/cross_tasks.py` 新增 `_order_cross_files_for_run`，任务内按目录树可见顺序（目录在前、名称升序、深度优先）排列文件再执行；目录行状态改为只有包含当前运行文件的路径显示 running，其余未完成目录显示 pending（队列中），支持 paused 计数；上传阶段接入 `on_stage` 回调，秒传命中时文件 mode=instant（秒传中）、未命中 mode=relay（上传中），下载/校验阶段 mode 为空（校验中）；`_maybe_counts` 刷新节流 2s→1s；③`static/js/taskpanel.js` 跨盘状态列 `.tk-spd` 只显示 队列中/校验中/上传中/秒传中/暂停中/失败 等状态，新增 `.tk-xspd` 上传速度列放在大小和百分比之间，每秒随任务与已展开子树轮询刷新；`_tkPaintRow` 同步跨盘状态；④`static/css/app.css` 调整跨盘列宽（成功计数 132px、跨盘网盘对 230px、大小 128px、速度 96px、百分比 60px、状态 64px）及移动端适配；缓存版本 `taskpanel.js?v=20261220t1`、`app.css?v=20261220k1`。`app/db.py`、`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/css/app.css`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1958 | （本提交） | 修复跨盘转存「秒传完成的没进入已完成分类」：①`app/cross_tasks.py` 的 `view()` 分类口径对齐上传任务：只要有 `files_done + files_skipped > 0`（含秒传完成）就出现在「已完成」分类，剩余未完成文件仍显示在「进行中」；分类统计 done/failed/running 同步按该口径；②`dir_children()` 在「已完成」「失败」分类中把目录行状态分别置为 done/failed，已完成树可正常展示并展开已完成子集（秒传文件显示「秒传」）。版本升 1.1.21。`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1957 | f986723 | 跨盘转存任务按列表顶部顺序执行 + 任务面板状态/速度列优化：①`app/db.py` 的 `cross_pending_tasks` 改为 `ORDER BY id DESC`，与列表顶部（最新在最上）一致；`cross_dir_aggs` 增加 paused 计数，新增 `cross_running_files` 查询当前运行文件；②`app/cross_tasks.py` 新增 `_order_cross_files_for_run`，任务内按目录树可见顺序（目录在前、名称升序、深度优先）排列文件再执行；目录行状态改为只有包含当前运行文件的路径显示 running，其余未完成目录显示 pending（队列中），支持 paused 计数；上传阶段接入 `on_stage` 回调，秒传命中时文件 mode=instant（秒传中）、未命中 mode=relay（上传中），下载/校验阶段 mode 为空（校验中）；`_maybe_counts` 刷新节流 2s→1s；③`static/js/taskpanel.js` 跨盘状态列 `.tk-spd` 只显示 队列中/校验中/上传中/秒传中/暂停中/失败 等状态，新增 `.tk-xspd` 上传速度列放在大小和百分比之间，每秒随任务与已展开子树轮询刷新；`_tkPaintRow` 同步跨盘状态；④`static/css/app.css` 调整跨盘列宽（成功计数 132px、跨盘网盘对 230px、大小 128px、速度 96px、百分比 60px、状态 64px）及移动端适配；缓存版本 `taskpanel.js?v=20261220t1`、`app.css?v=20261220k1`。`app/db.py`、`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/css/app.css`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1956 | 91ae2e2 | 修复光鸭跨盘转存扫描触发限流导致部分目录列举失败：①`app/adapters/guangya.py` 新增按账号的请求节流与限流退避：`list_dir` 每次请求间隔至少 0.25s，`_post_api` 识别 HTTP 429 以及业务响应 `code=429/200429`、`msg` 含「频繁/限流/稍后重试/稍后再试/too many/rate limit」等限流，设置账号全局冷却并指数退避重试最多 4 次（1/2/4/8 秒 + 抖动，优先遵守 `Retry-After`），其他并发请求共享冷却；②`app/cross_tasks.py` 的 `scan_folder` 收集列举失败目录，主队列扫完后等待冷却补扫一轮，仍失败才记入「部分目录列举失败」。版本升 1.1.19。`app/adapters/guangya.py`、`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1955 | 82b7e74 | 恢复授权目录 ACL root 修复助手（不上架应用中心，自用）：①从 v1836 恢复 `app/system/xiaobu-acl-sync` 与 `app/acl_helper.py`，仅处理 `shared_dirs.json` 授权根目录内路径，校验调用者必须是 `xiaobu-wangpan`，拒绝符号链接/不存在/越界路径，只给应用 uid 追加 Trim-ACL ACE，不 chown、不改 mode、不删他人 ACE；②`app/fs_fix.py` 的 `_grant()` 在应用账号自行调用 `trimacl` 失败后回退调用 `acl_helper.repair()`，成功补权限后重试原文件操作（上传哈希、读取等）；③`app/system/install-system.sh` 同时安装 `/usr/local/sbin/xiaobu-acl-sync`，sudoers 增加该脚本白名单；卸载脚本原本已清理该文件无需改动。版本升 1.1.18。`app/system/xiaobu-acl-sync`、`app/acl_helper.py`、`app/fs_fix.py`、`app/system/install-system.sh`、`app/system/xiaobu-wangpan-progress.sudoers`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1954 | c7a8f72 | 重写仓库主页 `README.md` 为面向用户的项目介绍（功能特性、FPK 安装步骤、在线升级说明、Releases 资源说明、技术栈与仓库说明），移除旧的内部开发状态与部署路径内容。`README.md`、`VERSION.md` |

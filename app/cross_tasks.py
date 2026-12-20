@@ -1532,6 +1532,14 @@ def dir_children(task_id: int, rel: str = "", group: str = "all") -> dict:
                 continue
             if group == "failed" and st != "failed":
                 continue
+        if node.get("is_dir"):
+            # 已完成/失败分类里目录行只展示对应子集，状态跟随分类
+            if group == "done":
+                node["status"] = "done"
+                node["bar_status"] = ""
+            elif group == "failed":
+                node["status"] = "failed"
+                node["bar_status"] = "fail"
         out[name] = node
     return {"root": {"children": out, "loaded": True}}
 
@@ -1584,17 +1592,26 @@ def view(group="running", page=1, page_size=15, drive=None) -> dict:
     if drive:
         rows = [t for t in rows
                 if str(t.get("target_drive") or "") == str(drive)]
-    # 已完成 = 全部文件 done/skipped；失败 = 有失败文件；其余算进行中
+    # 分类口径对齐上传任务：
+    #   已完成 = 有任意已完成文件（秒传/中转完成、跳过）即可在该分类看到已完成子集；
+    #   进行中 = 还有未完成文件；失败 = 有失败文件
     stats = {"running": 0, "done": 0, "failed": 0, "total": len(rows)}
     for _t in rows:
-        _f = int(_t.get("files_failed") or 0)
-        _done_all = _task_complete(_t)
-        _is_fail = (_f > 0 or (_t.get("status") or "") == "failed")
-        if _done_all:
+        _total = int(_t.get("files_total") or 0)
+        _done = int(_t.get("files_done") or 0)
+        _skipped = int(_t.get("files_skipped") or 0)
+        _failed = int(_t.get("files_failed") or 0)
+        _st = _t.get("status") or "pending"
+        _has_done = (_done + _skipped > 0) or (_total <= 0 and _st == "done")
+        _has_fail = (_failed > 0 or _st == "failed")
+        _remain = max(0, _total - _done - _skipped - _failed)
+        _has_running = (_remain > 0 or
+                        (_total <= 0 and _st in ("pending", "running", "scanning", "paused")))
+        if _has_done:
             stats["done"] += 1
-        if _is_fail:
+        if _has_fail:
             stats["failed"] += 1
-        if not _done_all and not _is_fail:
+        if _has_running:
             stats["running"] += 1
     items = []
     for t in rows:
@@ -1605,10 +1622,13 @@ def view(group="running", page=1, page_size=15, drive=None) -> dict:
         done = int(t.get("files_done") or 0)
         skipped = int(t.get("files_skipped") or 0)
         failed = int(t.get("files_failed") or 0)
-        # 已完成 = 所有文件都 done/skipped；失败 = 有失败文件
         complete = _task_complete(t)
+        has_done = (done + skipped > 0) or (total <= 0 and st == "done")
+        remain = max(0, total - done - skipped - failed)
+        has_running = (remain > 0 or
+                       (total <= 0 and st in ("pending", "running", "scanning", "paused")))
         if group == "done":
-            if not complete:
+            if not has_done:
                 continue
             display_st = "done"
         elif group == "failed":
@@ -1617,9 +1637,7 @@ def view(group="running", page=1, page_size=15, drive=None) -> dict:
                 continue
             display_st = "failed"
         elif group == "running":
-            if complete:
-                continue
-            if failed > 0 or st == "failed":
+            if not has_running:
                 continue
             # 旧数据：状态标了 done 但还有没跑完的文件 → 当作暂停
             display_st = "paused" if st == "done" else st
