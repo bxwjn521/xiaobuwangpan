@@ -1542,6 +1542,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .home-cards-btn:hover{transform:scale(1.08);background:rgba(24,144,255,.32);
   box-shadow:0 12px 34px rgba(24,144,255,.48)}
 .home-cards-btn svg{width:36px;height:36px;color:#fff;stroke:#fff}
+/* 主页右上角升级按钮：位于设置按钮正下方，同款圆形 */
+.home-update-btn{top:114px}
 .home-cards-modal{width:580px;max-width:94vw}
 .hc-list{display:flex;flex-direction:column;gap:6px}
 .hc-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #eef0f3;

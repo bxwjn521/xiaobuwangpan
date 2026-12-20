@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1971
-基线提交：7a83a17（v1970）
+当前版本：v1972
+基线提交：dbc0e41（v1971）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1971 | （本提交） | 目录选择弹窗的「新建文件夹」输入框禁用并清理历史记录：①`static/js/home.js` 的 `askInput()` 支持 `noHistory` 选项，传入时输入框带 `data-no-input-history="1"` 且不绑定历史 kind，`input_history.js` 不加载也不记录该输入框历史；②`static/js/nasmount.js` 的 `mkdirHere()` 调用 `askInput()` 时传 `noHistory: true`；③清理服务端 `ui_name_history` 表 `kind=ask:新建文件夹` 的已有记录；缓存版本 `home.js?v=20261220h1`、`nasmount.js?v=20261220n1`。版本升 1.1.34。`static/js/home.js`、`static/js/nasmount.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1972 | （本提交） | 在线升级入口改为主页右上角圆形按钮：①`static/index.html` 新增 `#homeUpdateBtn` 圆形悬浮按钮（同 `.home-cards-btn` 样式，带刷新/升级 SVG 图标），移除网盘管理弹窗底部的「检查更新」按钮；②`static/css/app.css` 新增 `.home-update-btn{top:114px}`，定位在设置按钮下方；③`static/js/update.js` 绑定 `homeUpdateBtn` 打开在线升级弹窗；缓存版本 `app.css?v=20261220l2`、`update.js?v=20261220a2`。版本升 1.1.35。`static/index.html`、`static/css/app.css`、`static/js/update.js`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1971 | dbc0e41 | 目录选择弹窗的「新建文件夹」输入框禁用并清理历史记录：①`static/js/home.js` 的 `askInput()` 支持 `noHistory` 选项，传入时输入框带 `data-no-input-history="1"` 且不绑定历史 kind，`input_history.js` 不加载也不记录该输入框历史；②`static/js/nasmount.js` 的 `mkdirHere()` 调用 `askInput()` 时传 `noHistory: true`；③清理服务端 `ui_name_history` 表 `kind=ask:新建文件夹` 的已有记录；缓存版本 `home.js?v=20261220h1`、`nasmount.js?v=20261220n1`。版本升 1.1.34。`static/js/home.js`、`static/js/nasmount.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1970 | 7a83a17 | 跨盘转存改为逐文件处理：`app/cross_tasks.py` 的 `_run_task()` 合并原「第一轮整批哈希/秒传探测」与「第二轮整批中转」为单个循环，按 `_order_cross_files_for_run()` 的树展示顺序从上到下逐项处理：对每个文件先校验/秒传探测，命中秒传直接完成，未命中立即下载并中转上传，处理完当前文件再进入下一项；目录行按顺序创建并标记完成；保留续跑时 `probed=1` 直接中转、冲突策略（跳过/重命名/覆盖备份）、暂停取消与失败处理逻辑；探测阶段补取到的 hash 同步写入内存对象供中转上传复用。版本升 1.1.33。`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1969 | c3c2316 | 修复跨盘上传速度显示异常与左上角速度为 0：①`app/cross_tasks.py` 的 `_upload_tick()` 只记录已上传字节与网络事件，新增上传监控线程 `_up_monitor` 每秒按最近 10 秒已上传字节滑动窗口计算上传速度，更新文件/任务 speed、progress、size_done 并 `refresh_cross_counts()`，避免并发分片回调突发造成 177MB/s 假峰值或旧速度不更新；②新增 `_active_net_speed()`，左上角上下行速度直接取当前活动文件的实时速度（下载模式计入 down、上传/秒传模式计入 up）；③`static/js/taskpanel.js` 的 `applySnapshot()` 将左上角下载/上传速度更新移到输入框焦点判断之前，避免焦点在限速框时速度不刷新；缓存版本 `taskpanel.js?v=20261220t8`。版本升 1.1.32。`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1968 | 9396d5c | 修复跨盘绿色进度条误作用到文件夹/任务行：①`app/cross_tasks.py` 的 `children()` 返回项补充 `is_dir` 字段，轮询更新树内行时目录行不会被当成文件行；②`static/js/taskpanel.js` 的 `applyChildState()` 在 `is_dir` 缺失时从 DOM `data-dir` 回填，确保 `_tkBarClass()` 的绿色 `p-down` 只应用于正在下载的具体文件行，任务/文件夹和其它任务保持原蓝色/原状态色；缓存版本 `taskpanel.js?v=20261220t7`。版本升 1.1.31。`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |

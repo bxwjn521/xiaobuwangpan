@@ -324,7 +324,7 @@ async function _updPollOnce(){
 
 (function bindUpdateModalButtons(){
   function bind(){
-    var openBtn = _updEl('updateBtn');
+    var openBtn = _updEl('homeUpdateBtn') || _updEl('updateBtn');
     if(openBtn) openBtn.onclick = function(){ openUpdateModal(); };
     var closeX = _updEl('updCloseX');
     if(closeX) closeX.addEventListener('click', function(ev){ ev.stopPropagation(); closeUpdateModal(); });
