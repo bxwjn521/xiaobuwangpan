@@ -1916,8 +1916,8 @@ function _tkBarClass(t, isDirHash, isHashDisp){
   var st = (t && t.status) || 'pending';
   if(isDirHash) return _tkFillClass(st, true);
   if(isHashDisp) return 'p-hash';
-  // 跨盘下载到本地缓存阶段使用绿色进度条
-  if(t && st === 'running' && (t.mode || '') === 'downloading'
+  // 仅当前正在下载到本地缓存的具体文件行使用绿色进度条，任务/文件夹和其它任务保持原颜色
+  if(t && !t.is_dir && st === 'running' && (t.mode || '') === 'downloading'
      && _tkFilter !== 'done' && _tkFilter !== 'failed'){
     return 'p-down';
   }

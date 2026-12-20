@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1966
-基线提交：e768c49（v1965）
+当前版本：v1967
+基线提交：3165dc2（v1966）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1966 | （本提交） | 跨盘下载阶段显示正常下载百分比和绿色进度条：①`app/cross_tasks.py` 的 Range 下载 monitor 与 `_speed_tick()` 按已下载字节更新文件 `progress`（最高 99.9）并调用 `refresh_cross_counts()` 刷新任务/目录百分比；上传开始时重置 `size_done=0`，`_upload_tick()` 同步 `size_done` 为已上传字节；②`static/js/taskpanel.js` 的 `_tkBarClass()` 对 `status=running && mode=downloading` 行返回 `p-down` 绿色进度条；`tkApplyRowState()`/`taskRowHtml()` 增加 `data-mode`，阶段（下载→上传）切换时允许进度条按新阶段从 0 重新显示；③`static/css/app.css` 新增 `.tk-fill.p-down` 绿色样式；缓存版本 `taskpanel.js?v=20261220t5`、`app.css?v=20261220l1`。版本升 1.1.29。`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/css/app.css`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1967 | （本提交） | 跨盘下载绿色进度条仅用于具体文件行：`static/js/taskpanel.js` 的 `_tkBarClass()` 条件增加 `!t.is_dir`，只有正在下载的具体文件行显示绿色，顶层任务/文件夹及其它任务保持原有进度条颜色；缓存版本 `taskpanel.js?v=20261220t6`。版本升 1.1.30。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1966 | 3165dc2 | 跨盘下载阶段显示正常下载百分比和绿色进度条：①`app/cross_tasks.py` 的 Range 下载 monitor 与 `_speed_tick()` 按已下载字节更新文件 `progress`（最高 99.9）并调用 `refresh_cross_counts()` 刷新任务/目录百分比；上传开始时重置 `size_done=0`，`_upload_tick()` 同步 `size_done` 为已上传字节；②`static/js/taskpanel.js` 的 `_tkBarClass()` 对 `status=running && mode=downloading` 行返回 `p-down` 绿色进度条；`tkApplyRowState()`/`taskRowHtml()` 增加 `data-mode`，阶段（下载→上传）切换时允许进度条按新阶段从 0 重新显示；③`static/css/app.css` 新增 `.tk-fill.p-down` 绿色样式；缓存版本 `taskpanel.js?v=20261220t5`、`app.css?v=20261220l1`。版本升 1.1.29。`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/css/app.css`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1965 | e768c49 | 修复 v1964 引入的跨盘目录聚合报错：`app/db.py` 的 `cross_dir_aggs()` 内层子查询补充 `progress` 字段，避免 `no such column: progress` 导致任务树接口失败。版本升 1.1.28。`app/db.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1964 | e906aa1 | 修复跨盘转存文件夹/任务百分比与当前文件百分比不一致：①`app/db.py` 的 `refresh_cross_counts()` 与 `cross_dir_aggs()` 中已完成大小改为按文件进度加权：done/skipped 文件计 `size`，其余文件计 `size * progress / 100`（不再把下载完成的 size_done 全量计入上传阶段）；②`app/cross_tasks.py` 的 `_upload_tick()` 每次刷新上传进度后同步 `refresh_cross_counts()`，任务总进度每秒跟当前上传文件进度一致。版本升 1.1.27。`app/db.py`、`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1963 | 3294ffe | 跨盘转存速度/状态拆分：①`app/cross_tasks.py` 第二轮下载本地缓存阶段文件 `mode=downloading`（前端状态列显示「下载中」），下载监控只更新下载速度；下载完成进入上传前重置文件/任务 speed=0 并切 `mode=relay`（上传中），列表/文件夹速度只反映上传速度；`_on_stage("hit")` 秒传命中时置 `mode=instant`、speed=0 且忽略后续进度/字节回调，避免秒传误计上传速度与左上角上传速度；②`static/js/taskpanel.js` 的 `crossRowStatus()` 增加 `downloading → 下载中`，`crossRowSpeedText()` 在 instant/checking 阶段不显示速度；缓存版本 `taskpanel.js?v=20261220t4`。版本升 1.1.26。`app/cross_tasks.py`、`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
