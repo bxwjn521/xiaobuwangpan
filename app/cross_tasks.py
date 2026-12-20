@@ -1140,9 +1140,10 @@ def _run_task(task: dict):
                             continue
                         taken.pop(name, None)
                 taken[name] = ""
-            _update_file(f["id"], status="running", mode="",
+            _update_file(f["id"], status="running", mode="downloading",
                          progress=0, speed=0, size_done=0, error=None,
                          final_name=name)
+            db.update_cross_task(tid, speed=0)
             md5 = _norm_hash(f.get("md5"), 32)
             sha1 = _norm_hash(f.get("sha1"), 40)
             cached = cache_root() / f"task_{tid}" / str(f["id"]) / _safe_name(name)
@@ -1158,14 +1159,21 @@ def _run_task(task: dict):
                     raise RuntimeError("__cancelled__")
                 _update_file(f["id"], mode="relay", total_size=size,
                              speed=0, progress=0)
+                # 下载阶段的缓存速度清掉：上传阶段只展示上传速度
+                db.update_cross_task(tid, speed=0)
                 up = {"t": time.time(), "sent": 0, "last": 0, "by": 0}
+                instant_hit = [False]
 
                 def _on_prog(p, tot=None, _s=up, _fid=f["id"], _size=size):
+                    if instant_hit[0]:
+                        return
                     # cloud189 回调 (已传字节, 总字节)，其余回调百分比
                     sent = int(p or 0) if tot else int(_size * float(p or 0) / 100.0)
                     _upload_tick(_s, sent, _fid, tid, _size)
 
                 def _on_bytes(n, _s=up, _fid=f["id"], _size=size):
+                    if instant_hit[0]:
+                        return
                     _n = int(n or 0)
                     _throttle_bps(_n, "up")
                     _s["by"] = _s.get("by", 0) + _n
@@ -1176,8 +1184,11 @@ def _run_task(task: dict):
                 def _on_stage(stage, _fid=f["id"]):
                     try:
                         if stage == "hit":
-                            _update_file(_fid, mode="instant")
+                            instant_hit[0] = True
+                            _update_file(_fid, mode="instant", speed=0)
+                            db.update_cross_task(tid, speed=0)
                         elif stage == "miss":
+                            instant_hit[0] = False
                             _update_file(_fid, mode="relay")
                     except Exception:
                         pass

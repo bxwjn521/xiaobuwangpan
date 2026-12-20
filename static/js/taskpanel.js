@@ -1477,6 +1477,7 @@ function crossRowStatus(t){
     var mode = (t && t.mode) || '';
     if(mode === 'instant') return '秒传中';
     if(mode === 'relay') return '上传中';
+    if(mode === 'downloading') return '下载中';
     return '校验中';
   }
   if(st === 'failed') return '失败';
@@ -1485,6 +1486,8 @@ function crossRowStatus(t){
 
 function crossRowSpeedText(t){
   if(!t || (t.status || 'pending') !== 'running') return '';
+  var mode = (t && t.mode) || '';
+  if(mode === 'instant' || mode === 'checking') return '';
   var sp = Number(t.speed || 0);
   if(!(sp > 0)) return '';
   return (sp / 1024 / 1024).toFixed(2) + ' MB/s';
