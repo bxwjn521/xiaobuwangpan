@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1955
-基线提交：c7a8f72（v1954）
+当前版本：v1956
+基线提交：82b7e74（v1955）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1955 | （本提交） | 恢复授权目录 ACL root 修复助手（不上架应用中心，自用）：①从 v1836 恢复 `app/system/xiaobu-acl-sync` 与 `app/acl_helper.py`，仅处理 `shared_dirs.json` 授权根目录内路径，校验调用者必须是 `xiaobu-wangpan`，拒绝符号链接/不存在/越界路径，只给应用 uid 追加 Trim-ACL ACE，不 chown、不改 mode、不删他人 ACE；②`app/fs_fix.py` 的 `_grant()` 在应用账号自行调用 `trimacl` 失败后回退调用 `acl_helper.repair()`，成功补权限后重试原文件操作（上传哈希、读取等）；③`app/system/install-system.sh` 同时安装 `/usr/local/sbin/xiaobu-acl-sync`，sudoers 增加该脚本白名单；卸载脚本原本已清理该文件无需改动。版本升 1.1.18。`app/system/xiaobu-acl-sync`、`app/acl_helper.py`、`app/fs_fix.py`、`app/system/install-system.sh`、`app/system/xiaobu-wangpan-progress.sudoers`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1956 | （本提交） | 修复光鸭跨盘转存扫描触发限流导致部分目录列举失败：①`app/adapters/guangya.py` 新增按账号的请求节流与限流退避：`list_dir` 每次请求间隔至少 0.25s，`_post_api` 识别 HTTP 429 以及业务响应 `code=429/200429`、`msg` 含「频繁/限流/稍后重试/稍后再试/too many/rate limit」等限流，设置账号全局冷却并指数退避重试最多 4 次（1/2/4/8 秒 + 抖动，优先遵守 `Retry-After`），其他并发请求共享冷却；②`app/cross_tasks.py` 的 `scan_folder` 收集列举失败目录，主队列扫完后等待冷却补扫一轮，仍失败才记入「部分目录列举失败」。版本升 1.1.19。`app/adapters/guangya.py`、`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1955 | 82b7e74 | 恢复授权目录 ACL root 修复助手（不上架应用中心，自用）：①从 v1836 恢复 `app/system/xiaobu-acl-sync` 与 `app/acl_helper.py`，仅处理 `shared_dirs.json` 授权根目录内路径，校验调用者必须是 `xiaobu-wangpan`，拒绝符号链接/不存在/越界路径，只给应用 uid 追加 Trim-ACL ACE，不 chown、不改 mode、不删他人 ACE；②`app/fs_fix.py` 的 `_grant()` 在应用账号自行调用 `trimacl` 失败后回退调用 `acl_helper.repair()`，成功补权限后重试原文件操作（上传哈希、读取等）；③`app/system/install-system.sh` 同时安装 `/usr/local/sbin/xiaobu-acl-sync`，sudoers 增加该脚本白名单；卸载脚本原本已清理该文件无需改动。版本升 1.1.18。`app/system/xiaobu-acl-sync`、`app/acl_helper.py`、`app/fs_fix.py`、`app/system/install-system.sh`、`app/system/xiaobu-wangpan-progress.sudoers`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1954 | c7a8f72 | 重写仓库主页 `README.md` 为面向用户的项目介绍（功能特性、FPK 安装步骤、在线升级说明、Releases 资源说明、技术栈与仓库说明），移除旧的内部开发状态与部署路径内容。`README.md`、`VERSION.md` |
 | v1953 | 03044d5 | 修复在线升级接口 404：`app/updater.py` 的 router 已带 `prefix="/api/update"`，`app/main.py` 注册时又重复加了一次 `/api/update` 前缀，导致实际路由变成 `/api/update/api/update/*`，弹窗显示 Not Found；改为 `app.include_router(updater_mod.router, tags=["update"])`。版本升到 1.1.17。`app/main.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1952 | a5c67f8 | 修复在线升级 runner 锁文件权限问题：升级锁从 `/tmp/xiaobu-update-install.lock` 改到应用数据目录 `$TRIM_PKGVAR/xiaobu-update/wangpan/install.lock`（job 传递 `install_lock`，runner 缺省回退到 `backup_dir` 同级的 `install.lock`），避免 `/tmp` 下已有 root 属主同名锁时应用账号无写权限导致升级直接失败；已用真实在线升级流程验证 1.1.15 → 1.1.16 成功。`app/updater.py`、`app/update_runner.py`、`VERSION.md` |

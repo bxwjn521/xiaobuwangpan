@@ -9,7 +9,9 @@ import hmac
 import json
 import logging
 import os
+import random
 import re
+import threading
 import time
 import urllib.parse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -23,6 +25,54 @@ _log = logging.getLogger("guangya")
 
 ACCOUNT_BASE = "https://account.guangyapan.com"
 API_BASE = "https://api.guangyapan.com"
+
+# 光鸭风控：目录列举请求按账号限速（最小间隔）+ 遇限流全局冷却/指数退避重试
+_RATE_MAX_RETRIES = 4
+_LIST_MIN_INTERVAL = 0.25
+_RATE_LOCK = threading.Lock()
+_RATE_NEXT: dict[str, float] = {}
+
+
+def _rate_acquire(aid: str, pace: float = 0.0) -> None:
+    """按账号等待冷却并占用下一次请求时间片。"""
+    wait = 0.0
+    with _RATE_LOCK:
+        now = time.time()
+        base = max(now, _RATE_NEXT.get(aid, 0.0))
+        wait = base - now
+        _RATE_NEXT[aid] = base + max(0.0, pace)
+    if wait > 0:
+        time.sleep(wait)
+
+
+def _rate_set_cooldown(aid: str, delay: float) -> None:
+    with _RATE_LOCK:
+        target = time.time() + max(0.0, delay)
+        if _RATE_NEXT.get(aid, 0.0) < target:
+            _RATE_NEXT[aid] = target
+
+
+def _rate_delay(attempt: int, r=None) -> float:
+    """优先遵守 Retry-After，否则指数退避 + 抖动：1/2/4/8 秒。"""
+    if r is not None:
+        ra = (r.headers.get("Retry-After") or "").strip()
+        if ra:
+            try:
+                return max(0.5, min(30.0, float(ra)))
+            except Exception:
+                pass
+    base = min(30.0, 1.0 * (2 ** max(0, attempt)))
+    return base + random.uniform(0.1, 0.5)
+
+
+def _is_rate_limit_payload(d) -> bool:
+    if not isinstance(d, dict):
+        return False
+    msg = str(d.get("msg") or d.get("message") or "").lower()
+    code = str(d.get("code") or "").strip()
+    if code in ("429", "200429") or "rate_limit" in msg or "too many" in msg:
+        return True
+    return any(k in msg for k in ("频繁", "限流", "稍后重试", "稍后再试", "throttl"))
 
 CLIENT_ID = "atcFkeidp8ndm9yC"
 SDK_VERSION = "9.0.2"
@@ -330,9 +380,14 @@ class GuangYaAdapter(DriveAdapter):
             self._oss_client = None
 
     # ---------- API ----------
-    def _post_api(self, path: str, body: dict | None = None) -> dict:
+    def _post_api(self, path: str, body: dict | None = None,
+                  pace: float = 0.0) -> dict:
         self.ensure_auth()
-        for attempt in range(2):
+        aid = str(self.account_id or self.key)
+        auth_tries = 0
+        rate_tries = 0
+        while True:
+            _rate_acquire(aid, pace)
             r = None
             for _net in range(3):
                 try:
@@ -346,18 +401,36 @@ class GuangYaAdapter(DriveAdapter):
                     time.sleep(0.8 * (_net + 1))
             if r is None:
                 raise DriveError("guangya", "连接失败：未拿到响应")
-            if r.status_code in (401, 403) and attempt == 0 and self._refresh_token():
+            if r.status_code in (401, 403) and auth_tries == 0 and self._refresh_token():
+                auth_tries += 1
                 continue
             if r.status_code in (401, 403):
                 raise AuthExpired("guangya", "光鸭登录态已失效，请重新登录")
+            parsed = False
+            try:
+                d = r.json() or {}
+                parsed = True
+            except Exception:
+                d = {}
+            if r.status_code == 429 or (parsed and _is_rate_limit_payload(d)):
+                if rate_tries < _RATE_MAX_RETRIES:
+                    delay = _rate_delay(rate_tries, r)
+                    _rate_set_cooldown(aid, delay)
+                    _log.warning("光鸭限流 path=%s attempt=%s wait=%.1fs msg=%s",
+                                 path, rate_tries + 1, delay,
+                                 d.get("msg") or d.get("message") or r.status_code)
+                    rate_tries += 1
+                    continue
+                msg = d.get("msg") or d.get("message")
+                if r.status_code == 429:
+                    raise DriveError("guangya", msg or "操作过于频繁，请稍后重试", 429)
+                return d
             if r.status_code >= 400:
                 raise DriveError("guangya", f"接口失败（HTTP {r.status_code}）"
                                  f"{r.text[:120]}")
-            try:
-                return r.json() or {}
-            except Exception:
+            if not parsed:
                 raise DriveError("guangya", "接口返回非 JSON")
-        raise AuthExpired("guangya", "光鸭登录态已失效，请重新登录")
+            return d
 
     def _wait_task(self, task_id: str, timeout: float = 60.0) -> None:
         if not task_id:
@@ -389,7 +462,7 @@ class GuangYaAdapter(DriveAdapter):
                 "pageSize": page_size,
                 "orderBy": 3,
                 "sortType": 1,
-            })
+            }, pace=_LIST_MIN_INTERVAL)
             msg = d.get("msg")
             if not _is_ok_msg(msg) and str(d.get("code") or 0) != 0:
                 raise DriveError("guangya", msg or "读取目录失败")

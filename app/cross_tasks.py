@@ -202,6 +202,9 @@ def scan_folder(adapter, folder_id, name, need_md5=False, need_sha1=False,
     directories = 0
     reason = ""
     queue = [(str(folder_id), "", 0)]
+    pending_retry = []
+    retry_round = 0
+    max_retry_rounds = 1
 
     def bump(rel, size):
         parts = rel.split("/")
@@ -211,57 +214,78 @@ def scan_folder(adapter, folder_id, name, need_md5=False, need_sha1=False,
             st["total"] += 1
             st["size"] += size
 
+    def consume_items(prefix, depth, items):
+        nonlocal reason
+        for x in items:
+            nm = str(x.get("name") or "").strip()
+            if not nm:
+                continue
+            rel = (prefix + "/" + nm) if prefix else nm
+            if x.get("is_dir"):
+                if depth + 1 > MAX_SCAN_DEPTH:
+                    reason = f"目录层级超过 {MAX_SCAN_DEPTH} 层，已停止枚举"
+                    break
+                queue.append((x.get("id"), rel, depth + 1))
+            else:
+                if len(files) >= max_files:
+                    reason = f"文件数量超过 {max_files} 个，已停止枚举"
+                    break
+                size = int(x.get("size") or 0)
+                files.append({
+                    "source_file_id": str(x.get("id") or ""),
+                    "rel_path": rel, "name": nm,
+                    "size": size, "is_dir": False,
+                    "md5": _norm_hash(x.get("md5"), 32),
+                    "sha1": _norm_hash(x.get("sha1"), 40),
+                })
+                bump(rel, size)
+
     with ThreadPoolExecutor(max_workers=SCAN_CONCURRENCY) as pool:
-        while queue and not reason:
+        while not reason:
             if should_cancel and should_cancel():
                 reason = "cancelled"
+                break
+            if not queue:
+                # 目录列举失败（常见于网盘限流）先按冷却时间补扫一轮，避免直接漏目录
+                if pending_retry and retry_round < max_retry_rounds:
+                    retry_round += 1
+                    wait_s = 2.0 * retry_round
+                    print(f"[cross] 目录列举失败 {len(pending_retry)} 个，"
+                          f"等待 {wait_s:.1f}s 后补扫", flush=True)
+                    time.sleep(wait_s)
+                    for item in pending_retry:
+                        queue.append(item)
+                    pending_retry.clear()
+                    continue
                 break
             if directories >= max_dirs:
                 reason = f"目录数量超过 {max_dirs} 个，已停止枚举"
                 break
             batch = queue[:SCAN_CONCURRENCY]
             queue = queue[SCAN_CONCURRENCY:]
-            futs = {pool.submit(adapter.list_dir, str(fid)): (prefix, depth)
+            futs = {pool.submit(adapter.list_dir, str(fid)): (fid, prefix, depth)
                     for fid, prefix, depth in batch}
             for fut in as_completed(futs):
-                prefix, depth = futs[fut]
+                fid, prefix, depth = futs[fut]
                 _list_failed = False
                 try:
                     items = fut.result()
                 except Exception as e:
                     items = []
                     _list_failed = True
-                    errors.append("%s: %s" % (prefix or "/", e))
+                    if retry_round < max_retry_rounds:
+                        pending_retry.append((fid, prefix, depth))
+                    else:
+                        errors.append("%s: %s" % (prefix or "/", e))
                 directories += 1
                 # 列举失败不能记成「空目录」：那会把失败目录下的文件全部漏掉，
                 # 任务却显示 100% 完成。
-                if not items and prefix and not _list_failed:
-                    empty_dirs.append(prefix)
-                for x in items:
-                    nm = str(x.get("name") or "").strip()
-                    if not nm:
-                        continue
-                    rel = (prefix + "/" + nm) if prefix else nm
-                    if x.get("is_dir"):
-                        if depth + 1 > MAX_SCAN_DEPTH:
-                            reason = f"目录层级超过 {MAX_SCAN_DEPTH} 层，已停止枚举"
-                            break
-                        queue.append((x.get("id"), rel, depth + 1))
-                    else:
-                        if len(files) >= max_files:
-                            reason = f"文件数量超过 {max_files} 个，已停止枚举"
-                            break
-                        size = int(x.get("size") or 0)
-                        files.append({
-                            "source_file_id": str(x.get("id") or ""),
-                            "rel_path": rel, "name": nm,
-                            "size": size, "is_dir": False,
-                            "md5": _norm_hash(x.get("md5"), 32),
-                            "sha1": _norm_hash(x.get("sha1"), 40),
-                        })
-                        bump(rel, size)
-                if reason:
-                    break
+                if not _list_failed:
+                    if not items and prefix:
+                        empty_dirs.append(prefix)
+                    consume_items(prefix, depth, items)
+                    if reason:
+                        break
             if on_progress:
                 on_progress(directories, len(files))
     if reason == "cancelled":
