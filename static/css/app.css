@@ -715,22 +715,32 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .tk-hash-val{flex:none;width:76px;text-align:right}
 .tk-pct{flex:none;width:54px;text-align:right;color:#333;font-variant-numeric:tabular-nums}
 .tk-spd{flex:none;width:92px;text-align:right;color:#1890ff;font-size:11.5px;white-space:nowrap}
+.tk-xspd{flex:none;width:92px;text-align:right;color:#1890ff;font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk-drive{flex:none;width:150px;min-width:0;display:inline-flex;align-items:center;justify-content:flex-start;gap:3px;color:#722ed1;font-size:11.5px;overflow:hidden}
 .tk-drive-cell{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:100%;overflow:hidden}
 .tk-drive-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tk-cross-arrow{margin:0 3px;color:#999;font-size:11px;flex:none}
-.tk-cross-count{flex:0 0 96px;margin-left:8px;text-align:right;color:#999;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk-cross-count{flex:0 0 132px;margin-left:8px;text-align:right;color:#999;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-.tk-cross-pair{flex:none;width:240px;display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;min-width:0;margin-left:8px;overflow:hidden}
-.tk-cross-drive{display:inline-flex;align-items:center;gap:3px;width:96px;flex:none;overflow:hidden;color:#722ed1;font-size:11.5px}
+.tk-cross-pair{flex:none;width:230px;display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;min-width:0;margin-left:8px;overflow:hidden}
+.tk-cross-drive{display:inline-flex;align-items:center;gap:3px;width:92px;flex:none;overflow:hidden;color:#722ed1;font-size:11.5px}
 .tk-cross-drive-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 跨盘转存任务列宽：大小 / 上传速度 / 百分比 / 状态 */
+.tk-row[data-cross="1"] .tk-size{width:128px}
+.tk-row[data-cross="1"] .tk-xspd{width:96px}
+.tk-row[data-cross="1"] .tk-pct{width:60px}
+.tk-row[data-cross="1"] .tk-spd{width:64px;color:#555}
 @media (max-width:1100px){
   .tk-cross-pair{width:200px}
   .tk-cross-drive{width:82px}
-  .tk-spd{width:96px}
+  .tk-row[data-cross="1"] .tk-size{width:116px}
+  .tk-row[data-cross="1"] .tk-xspd{width:88px}
+  .tk-row[data-cross="1"] .tk-pct{width:54px}
+  .tk-row[data-cross="1"] .tk-spd{width:56px}
 }
 @media (max-width:900px){
   .tk-row[data-cross="1"] .tk-pct{display:none}
+  .tk-row[data-cross="1"] .tk-xspd{display:none}
   .tk-cross-pair{width:170px}
   .tk-cross-drive{width:68px}
 }
@@ -890,6 +900,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 /* placeholder row: hide pct / speed / drive */
 .tk-row[data-emptyhint="1"] .tk-pct,
 .tk-row[data-emptyhint="1"] .tk-spd,
+.tk-row[data-emptyhint="1"] .tk-xspd,
 .tk-row[data-emptyhint="1"] .tk-hashspd,
 .tk-row[data-emptyhint="1"] .tk-size,
 .tk-row[data-emptyhint="1"] .tk-hash,

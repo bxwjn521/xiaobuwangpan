@@ -1446,9 +1446,8 @@ function tkRowSpdText(t){
   return tkSpdText(t);
 }
 
-function crossRowSpd(t){
-  var raw = tkRowSpdText(t);
-  var st = t.status || 'pending';
+function crossRowStatus(t){
+  var st = (t && t.status) || 'pending';
   if(st === 'done'){
     var _in = Number(t.instant_count || 0);
     var _re = Number(t.relay_count || 0);
@@ -1463,15 +1462,23 @@ function crossRowSpd(t){
     if(t.mode === 'dir') return '';
     return '完成';
   }
-  if(st === 'scanning') return '扫描中 · 已处理 ' + Number(t.files_total || 0) + ' 条';
+  if(st === 'scanning') return '校验中';
   if(st === 'skipped') return '已跳过';
+  if(st === 'pending') return '队列中';
+  if(st === 'paused') return '暂停中';
   if(st === 'running'){
-    var _ph = (t.mode === 'relay') ? '中转上传中 '
-            : (t.mode === 'instant' ? '秒传中 ' : '进行中 ');
-    return _ph + (raw || '');
+    var mode = (t && t.mode) || '';
+    if(mode === 'instant') return '秒传中';
+    if(mode === 'relay') return '上传中';
+    return '校验中';
   }
-  if(st === 'failed') return '';
-  return '等待中';
+  if(st === 'failed') return '失败';
+  return '';
+}
+
+function crossRowSpeedText(t){
+  if(!t || (t.status || 'pending') !== 'running') return '';
+  return (Number(t.speed || 0) / 1024 / 1024).toFixed(2) + ' MB/s';
 }
 
 function tkApplyRowState(el, t){
@@ -1502,13 +1509,15 @@ function tkApplyRowState(el, t){
       && (isDirHash || isFileHash);
   var spdEl = el.querySelector('.tk-spd');
   if(spdEl){
-    if(_tkTab === 'cross') spdEl.textContent = crossRowSpd(t);
+    if(_tkTab === 'cross') spdEl.textContent = crossRowStatus(t);
     else if(_tkTab === 'upload') spdEl.textContent = tkSpdText(t);
     else if(isHashCellRow) spdEl.textContent = '校验中';
     else spdEl.textContent = tkRowSpdText(t);
     spdEl.style.color = (isHashCellRow || (_tkTab === 'upload' && st === 'hashing'))
       ? '#999' : '';
   }
+  var xspdEl = el.querySelector('.tk-xspd');
+  if(xspdEl) xspdEl.textContent = (_tkTab === 'cross') ? crossRowSpeedText(t) : '';
   var sizeEl = el.querySelector('.tk-size');
   if(sizeEl) sizeEl.textContent = tkSizeText(t);
   var durEl = el.querySelector('.tk-dur');
@@ -1588,10 +1597,11 @@ function taskRowHtml(t, depth){
   var isHashCellRow = isUp && (_tkFilter === 'running' || _tkFilter === 'all')
                       && (isDirHash || isFileHash);
   var spd;
-  if(isCross && !isDirHash && !isFileHash) spd = crossRowSpd(t);
+  if(isCross && !isDirHash && !isFileHash) spd = crossRowStatus(t);
   else if(isUp) spd = tkSpdText(t);
   else if(isHashCellRow) spd = '校验中';
   else spd = isDirHash ? '' : (isFileHash ? tkHashSpdText(t) : tkSpdText(t));
+  var crossSpeedText = isCross ? crossRowSpeedText(t) : '';
   var pctText = (_pct === null || _pct === undefined) ? '' : fmtPct(pct);
   var sizeText = tkSizeText(t);
   var hashCellHtml = isUp ? tkHashCellHtml(t, isDirHash, isFileHash) : '';
@@ -1756,6 +1766,8 @@ function taskRowHtml(t, depth){
        +   (finText ? '<span class="tk-fin">' + esc(finText) + '</span>' : '')
        +   (isUp ? '<span class="tk-dur">' + esc(durText) + '</span>' : '')
        +   (!t.emptyHint ? '<span class="tk-size">' + esc(sizeText) + '</span>' : '')
+       +   (isCross && !t.emptyHint
+            ? '<span class="tk-xspd">' + esc(crossSpeedText) + '</span>' : '')
        +   (isUp && (_tkFilter === 'running' || _tkFilter === 'all') && !t.emptyHint
             ? '<span class="tk-hash">' + hashCellHtml + '</span>' : '')
        +   '<span class="tk-pct">' + pctText + '</span>'
@@ -1942,8 +1954,15 @@ function _tkPaintRow(el, status, zeroSpeed){
     }
   }
   if(zeroSpeed){
-    var spd = el.querySelector('.tk-spd');
-    if(spd) spd.textContent = tkFmtSpeed(0);
+    if(_tkTab === 'cross'){
+      var cst = el.querySelector('.tk-spd');
+      if(cst) cst.textContent = crossRowStatus({status: status, mode: ''});
+      var cxs = el.querySelector('.tk-xspd');
+      if(cxs) cxs.textContent = '';
+    } else {
+      var spd = el.querySelector('.tk-spd');
+      if(spd) spd.textContent = tkFmtSpeed(0);
+    }
   }
 }
 

@@ -853,6 +853,42 @@ def _scan_task(task: dict, src) -> bool:
     return True
 
 
+def _order_cross_files_for_run(files: list) -> list:
+    """按任务面板树展示顺序排列文件/目录（目录在前、名称升序，深度优先）。
+
+    面板列表按 id DESC（最新在最上），任务内部按树的可见顺序从上到下处理。
+    """
+    from collections import defaultdict
+    children = defaultdict(list)
+    for f in files or []:
+        rel = str(f.get("rel_path") or "")
+        parent = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        children[parent].append(f)
+    for arr in children.values():
+        arr.sort(key=lambda x: (0 if int(x.get("is_dir") or 0) else 1,
+                                str(x.get("name") or "")))
+    out = []
+    added = set()
+
+    def walk(parent: str):
+        for f in children.get(parent, []):
+            fid = f.get("id")
+            if fid in added:
+                continue
+            added.add(fid)
+            out.append(f)
+            if int(f.get("is_dir") or 0):
+                walk(str(f.get("rel_path") or ""))
+
+    walk("")
+    for f in files or []:
+        fid = f.get("id")
+        if fid not in added:
+            added.add(fid)
+            out.append(f)
+    return out
+
+
 def _run_task(task: dict):
     tid = int(task["id"])
     if _task_gone(tid):
@@ -876,7 +912,7 @@ def _run_task(task: dict):
     else:
         dest_root = base
 
-    files = db.list_cross_files(tid)
+    files = _order_cross_files_for_run(db.list_cross_files(tid))
     old_backups = []
     if not files:
         _err = str(task.get("error") or "").strip()
@@ -902,7 +938,7 @@ def _run_task(task: dict):
 
     def _maybe_counts():
         now = time.time()
-        if now - _last_cnt[0] >= 2.0:
+        if now - _last_cnt[0] >= 1.0:
             _last_cnt[0] = now
             try:
                 db.refresh_cross_counts(tid)
@@ -1128,10 +1164,20 @@ def _run_task(task: dict):
                     _upload_tick(_s, _s["by"], _fid, tid, _size)
 
                 up_info = {}
+
+                def _on_stage(stage, _fid=f["id"]):
+                    try:
+                        if stage == "hit":
+                            _update_file(_fid, mode="instant")
+                        elif stage == "miss":
+                            _update_file(_fid, mode="relay")
+                    except Exception:
+                        pass
+
                 tgt.upload(str(cached), parent, pre_md5=md5, pre_sha1=sha1,
                            allow_instant=True, should_cancel=_fc,
                            on_progress=_on_prog, on_bytes=_on_bytes,
-                           up_info=up_info)
+                           up_info=up_info, on_stage=_on_stage)
                 # 中转时用本地 hash 命中秒传的，记成秒传（不再算中转）
                 _update_file(f["id"], status="done",
                              mode=("instant" if up_info.get("instant") else "relay"),
@@ -1343,16 +1389,18 @@ def instant_matrix() -> dict:
 
 
 # ---------- 任务面板视图 ----------
-def _node_from_row(r: dict, task_status: str = "") -> dict:
+def _node_from_row(r: dict, task_status: str = "", active: dict | None = None) -> dict:
     name = str(r.get("final_name") or r.get("name") or "")
     if int(r.get("is_dir") or 0):
         total = int(r.get("files_total") or 0)
         done = int(r.get("files_done") or 0)
         failed = int(r.get("files_failed") or 0)
         skipped = int(r.get("files_skipped") or 0)
+        paused_n = int(r.get("paused") or 0)
         size_total = int(r.get("size_total") or 0)
         size_done = int(r.get("size_done") or 0)
         row_st = str(r.get("status") or "")
+        rest = max(0, total - done - skipped - failed)
         if failed:
             st, bar = "failed", "fail"
         elif total and (done + skipped) >= total:
@@ -1368,11 +1416,14 @@ def _node_from_row(r: dict, task_status: str = "") -> dict:
                 st, bar = "paused", ""
             else:
                 st, bar = "pending", ""
-        elif task_status in ("running", "scanning"):
-            st, bar = "running", ""
         elif task_status == "paused":
             st, bar = "paused", ""
+        elif active:
+            st, bar = "running", ""
+        elif paused_n and paused_n >= rest:
+            st, bar = "paused", ""
         else:
+            # 任务在跑但该目录下没有正在处理的文件 → 队列中
             st, bar = "pending", ""
         return {
             "name": name, "is_dir": True, "status": st,
@@ -1383,9 +1434,14 @@ def _node_from_row(r: dict, task_status: str = "") -> dict:
             "size_total": size_total, "size_done": size_done,
             "progress": (100.0 if st == "done"
                          else (100.0 * (done + skipped) / total if total else 0)),
-            "bar_status": bar, "children": {},
+            "bar_status": bar,
+            "mode": str((active or {}).get("mode") or ""),
+            "speed": (float(active.get("speed") or 0) if active else None),
+            "children": {},
         }
     st = r.get("status") or "pending"
+    if task_status == "paused" and st in ("pending", "running"):
+        st = "paused"
     size = int(r.get("size") or 0)
     return {
         "name": name, "is_dir": False, "status": st,
@@ -1426,18 +1482,29 @@ def dir_children(task_id: int, rel: str = "", group: str = "all") -> dict:
     except Exception:
         aggs = {}
     out = {}
+    try:
+        active_files = db.cross_running_files(task_id)
+    except Exception:
+        active_files = []
     for r in rows:
         name = str(r.get("name") or "")
         rr = dict(r)
+        act = None
         if int(rr.get("is_dir") or 0):
             a = aggs.get(name) or {}
             rr["files_total"] = int(a.get("files") or 0)
             rr["files_done"] = int(a.get("done") or 0)
             rr["files_failed"] = int(a.get("failed") or 0)
             rr["files_skipped"] = int(a.get("skipped") or 0)
+            rr["paused"] = int(a.get("paused") or 0)
             rr["size_total"] = int(a.get("size_total") or 0)
             rr["size_done"] = int(a.get("size_done") or 0)
-        node = _node_from_row(rr, tst)
+            pref = ((rel + "/" + name) if rel else name) + "/"
+            for af in active_files:
+                if str(af.get("rel_path") or "").startswith(pref):
+                    act = af
+                    break
+        node = _node_from_row(rr, tst, act)
         st = node.get("status") or "pending"
         if node.get("is_dir"):
             c = node.get("counts") or {}
@@ -1487,6 +1554,8 @@ def children(task_id: int, rels=None, group: str = "all") -> dict:
                 "empty": bool(ch.get("empty")),
                 "files_total": ch.get("files_total"),
                 "files_done": ch.get("files_done"),
+                "files_failed": ch.get("files_failed"),
+                "files_skipped": ch.get("files_skipped"),
                 "counts": ch.get("counts"),
                 "has_active": ch.get("status") == "running",
                 "has_stopped": ch.get("status") in ("paused", "failed"),

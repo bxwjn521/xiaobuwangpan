@@ -5629,9 +5629,20 @@ def clear_cross_tasks(status: str | None = None) -> int:
 def cross_pending_tasks():
     with _LOCK:
         c = get_conn()
+        # 与任务列表展示顺序一致（列表按 id DESC，顶部是最新添加/最靠前的任务）
         return [dict(r) for r in c.execute(
             "SELECT * FROM cross_tasks WHERE status IN ('pending','running') "
-            "ORDER BY id ASC")]
+            "ORDER BY id DESC")]
+
+
+def cross_running_files(task_id: int):
+    """跨盘任务当前正在处理的文件（用于目录行显示 校验中/上传中/秒传中 与速度）。"""
+    with _LOCK:
+        c = get_conn()
+        return [dict(r) for r in c.execute(
+            "SELECT id, rel_path, name, mode, speed, progress, size_done, size "
+            "FROM cross_files WHERE task_id=? AND is_dir=0 AND status='running' "
+            "ORDER BY id ASC", (int(task_id),))]
 
 
 def reset_cross_running():
@@ -5706,6 +5717,7 @@ def cross_dir_aggs(task_id: int, parent_rel: str) -> dict:
             " SUM(CASE WHEN is_dir=0 AND status='done' THEN 1 ELSE 0 END) done,"
             " SUM(CASE WHEN is_dir=0 AND status='failed' THEN 1 ELSE 0 END) failed,"
             " SUM(CASE WHEN is_dir=0 AND status='skipped' THEN 1 ELSE 0 END) skipped,"
+            " SUM(CASE WHEN is_dir=0 AND status='paused' THEN 1 ELSE 0 END) paused,"
             " SUM(CASE WHEN is_dir=0 THEN COALESCE(size,0) ELSE 0 END) size_total,"
             " SUM(CASE WHEN is_dir=0 AND status='done' THEN COALESCE(size,0)"
             "          WHEN is_dir=0 THEN COALESCE(size_done,0) ELSE 0 END) size_done"
@@ -5727,6 +5739,7 @@ def cross_dir_aggs(task_id: int, parent_rel: str) -> dict:
             "done": int(r["done"] or 0),
             "failed": int(r["failed"] or 0),
             "skipped": int(r["skipped"] or 0),
+            "paused": int(r["paused"] or 0),
             "size_total": int(r["size_total"] or 0),
             "size_done": int(r["size_done"] or 0),
         }
