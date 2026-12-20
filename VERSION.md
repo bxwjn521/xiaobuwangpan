@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1961
-基线提交：eebae50（v1960）
+当前版本：v1962
+基线提交：cfb5c87（v1961）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1961 | （本提交） | 跨盘转存进度/速度显示优化：①`app/cross_tasks.py` 新增 `_cross_progress()`，顶层任务与目录行进度统一按大小 `size_done/size_total` 计算（空目录/0 字节才回退按文件数量），不再按完成文件数计算；秒传/跳过文件计入已完成大小；②`app/db.py` 的 `refresh_cross_counts` 与 `cross_dir_aggs` 将 `skipped` 文件计入 `done_size/size_done`；③`static/js/taskpanel.js` 的 `crossRowSpeedText()` 在速度 ≤0 或非 running 状态时返回空，不再显示 0.00 MB/s；缓存版本 `taskpanel.js?v=20261220t3`。版本升 1.1.24。`app/cross_tasks.py`、`app/db.py`、`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1962 | （本提交） | 修复跨盘转存未全部完成时百分比四舍五入显示 100%：`app/cross_tasks.py` 的 `_cross_progress()` 在 `complete=False` 时上限限制为 99.99%，只有全部完成才返回 100%。版本升 1.1.25。`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1961 | cfb5c87 | 跨盘转存进度/速度显示优化：①`app/cross_tasks.py` 新增 `_cross_progress()`，顶层任务与目录行进度统一按大小 `size_done/size_total` 计算（空目录/0 字节才回退按文件数量），不再按完成文件数计算；秒传/跳过文件计入已完成大小；②`app/db.py` 的 `refresh_cross_counts` 与 `cross_dir_aggs` 将 `skipped` 文件计入 `done_size/size_done`；③`static/js/taskpanel.js` 的 `crossRowSpeedText()` 在速度 ≤0 或非 running 状态时返回空，不再显示 0.00 MB/s；缓存版本 `taskpanel.js?v=20261220t3`。版本升 1.1.24。`app/cross_tasks.py`、`app/db.py`、`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1960 | eebae50 | 调整跨盘转存「已完成」分类状态栏：`static/js/taskpanel.js` 的 `crossRowStatus()` 在跨盘已完成页先判断是否全部完成（`files_done + files_skipped >= files_total`，空目录按状态），全部完成才显示「完成」，部分完成的顶层任务/目录状态留空，不再显示「秒传 x/秒传」；缓存版本 `taskpanel.js?v=20261220t2`。版本升 1.1.23。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1959 | 017d727 | 修复跨盘转存第一轮秒传探测阶段状态列全部显示「队列中」：①`app/cross_tasks.py` 第一轮处理文件时先标记 `status=running, mode=checking`（目录/文件显示校验中），调用 `probe_instant_by_hash` 前切 `mode=instant`（秒传中），命中直接 done/instant，未命中恢复 `pending, mode=""` 进入第二轮；冲突跳过/失败等路径同步清空 mode，暂停中的文件不覆盖为 pending；②目录行（`dir_children`）通过 `db.cross_running_files` 找到当前活动文件后，祖先目录状态显示 running 并带上当前 mode 与速度，其余未完成目录显示 pending（队列中）。版本升 1.1.22。`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1958 | 15dc54f | 修复跨盘转存「秒传完成的没进入已完成分类」：①`app/cross_tasks.py` 的 `view()` 分类口径对齐上传任务：只要有 `files_done + files_skipped > 0`（含秒传完成）就出现在「已完成」分类，剩余未完成文件仍显示在「进行中」；分类统计 done/failed/running 同步按该口径；②`dir_children()` 在「已完成」「失败」分类中把目录行状态分别置为 done/failed，已完成树可正常展示并展开已完成子集（秒传文件显示「秒传」）。版本升 1.1.21。`app/cross_tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |

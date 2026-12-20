@@ -1399,14 +1399,22 @@ def instant_matrix() -> dict:
 # ---------- 任务面板视图 ----------
 def _cross_progress(complete: bool, done_size: int, total_size: int,
                     done_files: int, total_files: int) -> float:
-    """跨盘进度按大小计算；没有大小时（空目录/0 字节）才退回按文件数量。"""
+    """跨盘进度按大小计算；没有大小时（空目录/0 字节）才退回按文件数量。
+
+    未全部完成时最大只到 99.99%，避免只剩极小文件时被四舍五入显示成 100%。
+    """
     if complete:
         return 100.0
     if total_size > 0:
-        return round(min(100.0, max(0.0, 100.0 * done_size / total_size)), 2)
-    if total_files > 0:
-        return round(min(100.0, max(0.0, 100.0 * done_files / total_files)), 2)
-    return 0.0
+        pct = 100.0 * done_size / total_size
+    elif total_files > 0:
+        pct = 100.0 * done_files / total_files
+    else:
+        pct = 0.0
+    pct = round(min(100.0, max(0.0, pct)), 2)
+    if pct >= 100.0:
+        pct = 99.99
+    return pct
 
 
 def _node_from_row(r: dict, task_status: str = "", active: dict | None = None) -> dict:
