@@ -346,11 +346,13 @@ def _fetch_url(url, max_bytes=MAX_MANIFEST_BYTES, timeout=20):
     u = urllib.parse.urlparse(url)
     if u.scheme != "https" or (u.hostname or "").lower() not in ALLOWED_HOSTS:
         raise RuntimeError(f"不允许的更新地址: {u.scheme}://{u.hostname}")
+    # 不要自定义 Accept：GitHub CDN 会按 Accept 缓存 releases/latest 的 302 跳转，
+    # 发版本后可能长时间仍跳到旧版本资源。
     req = urllib.request.Request(
         url,
         headers={
             "User-Agent": f"xiaobu-updater/{get_current_version()}",
-            "Accept": "application/octet-stream, application/json, */*",
+            "Cache-Control": "no-cache",
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -374,8 +376,10 @@ def fetch_manifest():
     last_err = None
     for attempt in range(2):
         try:
-            raw = _fetch_url(MANIFEST_URL, MAX_MANIFEST_BYTES, timeout=25)
-            sig_raw = _fetch_url(SIGNATURE_URL, 256, timeout=25)
+            # 查询参数绕过 CDN 对 releases/latest 302 跳转的缓存
+            bust = f"?t={int(time.time() * 1000)}"
+            raw = _fetch_url(MANIFEST_URL + bust, MAX_MANIFEST_BYTES, timeout=25)
+            sig_raw = _fetch_url(SIGNATURE_URL + bust, 256, timeout=25)
             break
         except Exception as e:
             last_err = e
