@@ -367,7 +367,7 @@
     if(!window.askInput) return;
     window.askInput({
       title: '新建文件夹', label: '文件夹名称', value: '新建文件夹',
-      okText: '创建', allowEmpty: false
+      okText: '创建', allowEmpty: false, noHistory: true
     }).then(function(name){
       if(!name) return;
       fetch('api/nas/mkdir', {

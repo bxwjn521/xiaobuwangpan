@@ -6813,10 +6813,14 @@ function askInput(opts){
     // 同一个输入弹窗会用于新建文件夹/重命名等不同场景，按标题分开记历史
     var histKind = 'ask:' + String(opts.title || opts.label || '输入')
       .replace(/\s+/g, '-').slice(0, 40);
+    // noHistory：该输入框不显示、不记录历史（如目录选择器里的「新建文件夹」）
+    var histAttr = opts.noHistory
+      ? ' data-no-input-history="1" autocomplete="off"'
+      : ' data-history-kind="' + esc(histKind) + '"';
     var html = '<div style="text-align:left">'
       + formRow(opts.label || '名称',
-          '<input id="askInputField" class="ask-input" type="text" data-history-kind="'
-          + esc(histKind) + '" value="'
+          '<input id="askInputField" class="ask-input" type="text"'
+          + histAttr + ' value="'
           + esc(opts.value || '') + '" placeholder="' + esc(opts.placeholder || '') + '">')
       + (opts.hint ? '<div class="ask-hint">' + esc(opts.hint) + '</div>' : '')
       + '</div>';
