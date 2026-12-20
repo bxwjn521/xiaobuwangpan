@@ -1,0 +1,1259 @@
+/* 文件管理器：浏览 / 三视图 / 面包屑 / 刷新 */
+var params = new URLSearchParams(location.search);
+var DRIVE = params.get('drive') || 'quark';
+var VIEW = localStorage.getItem('fm_view') || 'detail';
+if (VIEW !== 'grid' && VIEW !== 'detail') VIEW = 'detail';
+var DRIVE_NAMES = {quark:'夸克网盘', pan123:'123网盘'};
+var STACK = [{id:'0', name: DRIVE_NAMES[DRIVE] || DRIVE}];
+var ITEMS = [];
+var SELECTED = new Set();
+var SORT = {key:'name', dir:1};
+var CLIP = null;   // {mode:'copy'|'cut', ids:[], names:[]}
+
+/* ---------- 路径 ---------- */
+function currentDir(){ return STACK[STACK.length-1]; }
+
+function renderPath(){
+  var bar = $('pathBar');
+  bar.innerHTML = '';
+  STACK.forEach(function(node, i){
+    if(i > 0){
+      var sep = document.createElement('span');
+      sep.textContent = '›';
+      sep.style.color = '#bbb';
+      bar.appendChild(sep);
+    }
+    var c = document.createElement('span');
+    c.className = 'crumb' + (i === STACK.length-1 ? ' cur' : '');
+    c.textContent = node.name;
+    c.onclick = function(){
+      if(i === STACK.length-1) return;
+      STACK = STACK.slice(0, i+1);
+      SELECTED.clear();
+      if(window.__fmClearForward) window.__fmClearForward();
+      renderPath();
+      load();
+    };
+    bar.appendChild(c);
+  });
+}
+
+/* ---------- 加载 ---------- */
+function setLoading(on){
+  $('loading').classList.toggle('active', !!on);
+}
+
+function load(){
+  var dir = currentDir();
+  setLoading(true);
+  return fetch('/api/drive/' + encodeURIComponent(DRIVE) + '/list?folder_id=' + encodeURIComponent(dir.id))
+    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, status:r.status, d:d}; }); })
+    .then(function(res){
+      setLoading(false);
+      if(!res.ok){
+        var msg = (res.d && res.d.detail && (res.d.detail.message || res.d.detail)) || '加载失败';
+        if(res.status === 401){
+          showBanner(msg);
+          $('fileList').innerHTML = '<div class="empty">未登录，请先登录</div>';
+        } else {
+          showToast(String(msg), 'danger');
+          $('fileList').innerHTML = '<div class="empty">加载失败：' + esc(String(msg)) + '</div>';
+        }
+        return;
+      }
+      hideBanner();
+      ITEMS = res.d.items || [];
+      render();
+    })
+    .catch(function(e){
+      setLoading(false);
+      showToast('请求失败: ' + e, 'danger');
+      $('fileList').innerHTML = '<div class="empty">请求失败</div>';
+    });
+}
+
+/* ---------- 渲染 ---------- */
+function iconOf(it){
+  if(it.is_dir) return '📁';
+  var f = (it.name || '').toLowerCase();
+  if(/\.(mp4|mkv|avi|mov|wmv|flv|webm|ts|m2ts)$/.test(f)) return '🎬';
+  if(/\.(mp3|flac|wav|aac|m4a|ogg|ape)$/.test(f)) return '🎵';
+  if(/\.(jpg|jpeg|png|gif|webp|bmp|heic)$/.test(f)) return '🖼️';
+  if(/\.(zip|rar|7z|tar|gz)$/.test(f)) return '🗜️';
+  if(/\.(pdf)$/.test(f)) return '📕';
+  if(/\.(doc|docx)$/.test(f)) return '📘';
+  if(/\.(xls|xlsx|csv)$/.test(f)) return '📗';
+  if(/\.(txt|md|log)$/.test(f)) return '📄';
+  if(/\.(exe|msi|apk|ipk|deb)$/.test(f)) return '⚙️';
+  return '📄';
+}
+
+function sorted(){
+  var key = SORT.key, dir = SORT.dir;
+  return ITEMS.slice().sort(function(a,b){
+    if(a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+    var va, vb;
+    if(key === 'size'){ va = a.size; vb = b.size; }
+    else if(key === 'mtime'){ va = a.mtime; vb = b.mtime; }
+    else { va = (a.name||'').toLowerCase(); vb = (b.name||'').toLowerCase(); }
+    if(va < vb) return -1 * dir;
+    if(va > vb) return 1 * dir;
+    return 0;
+  });
+}
+
+
+/* ---------- 右键菜单 ---------- */
+var CTX = null;
+
+function closeContextMenu(){
+  if(CTX){ CTX.remove(); CTX = null; }
+}
+
+function showContextMenu(x, y, opts){
+  closeContextMenu();
+  opts = opts || {};
+  var items = ITEMS.filter(function(i){ return SELECTED.has(i.id); });
+
+  var menu = document.createElement('div');
+  menu.className = 'ctx-menu';
+  menu.style.left = x + 'px';
+  menu.style.top = y + 'px';
+
+  var entries = [];
+
+  if(opts.blank){
+    // 空白处：上传 / 粘贴 / 新建文件夹 / 属性
+    entries.push({label:'上传文件', act: function(){ uploadPickFiles(); }});
+    entries.push({label:'粘贴' + (CLIP ? '（' + CLIP.names.length + ' 项）' : ''), disabled: !CLIP, act: function(){ doPaste(); }});
+    entries.push({label:'新建文件夹', act: function(){ doMkdir(); }});
+    entries.push({sep:true});
+    entries.push({label:'刷新', act: function(){ load(); }});
+    entries.push({label:'属性', act: function(){ showDirProps(); }});
+  } else {
+    if(!items.length) return;
+    var hasDir = items.some(function(i){ return i.is_dir; });
+    entries.push({label:'下载到 NAS', act: function(){ downloadDialog(items, 'nas'); }});
+    entries.push({label:'下载到本地电脑', act: function(){ downloadDialog(items, 'local'); }});
+    entries.push({sep:true});
+    entries.push({label:'粘贴' + (CLIP ? '（' + CLIP.names.length + ' 项）' : ''), disabled: !CLIP, act: function(){ doPaste(); }});
+    entries.push({label:'复制', act: function(){ doClip('copy', items); }});
+    entries.push({label:'剪切', act: function(){ doClip('cut', items); }});
+    entries.push({label:'重命名', disabled: items.length !== 1, act: function(){ doRename(items[0]); }});
+    entries.push({sep:true});
+    entries.push({label:'删除', cls:'danger', act: function(){ doDelete(items); }});
+    entries.push({label:'属性', act: function(){ showProps(items); }});
+  }
+
+  entries.forEach(function(o){
+    var d = document.createElement('div');
+    if(o.sep){ d.className = 'ctx-sep'; menu.appendChild(d); return; }
+    d.className = 'ctx-item' + (o.disabled ? ' disabled' : '') + (o.cls ? ' ' + o.cls : '');
+    d.textContent = o.label;
+    if(!o.disabled){
+      d.onclick = function(ev){ ev.stopPropagation(); closeContextMenu(); o.act(); };
+    }
+    menu.appendChild(d);
+  });
+
+  document.body.appendChild(menu);
+  CTX = menu;
+
+  var r = menu.getBoundingClientRect();
+  if(r.right > window.innerWidth - 8) menu.style.left = (x - r.width) + 'px';
+  if(r.bottom > window.innerHeight - 8) menu.style.top = (y - r.height) + 'px';
+}
+
+document.addEventListener('click', function(){ closeContextMenu(); });
+
+/* 空白处右键菜单 */
+(function bindBlankContextMenu(){
+  function bind(){
+    var host = $('fileList');
+    if(!host) return;
+    host.addEventListener('contextmenu', function(ev){
+      if(ev.target.closest && ev.target.closest('.row')) return;   // 行内交给行自己
+      ev.preventDefault();
+      // 不清空选中：空白处右键用于"粘贴 / 新建文件夹"，不应丢掉框选结果
+      showContextMenu(ev.clientX, ev.clientY, {blank:true});
+    });
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+})();
+document.addEventListener('scroll', function(){ closeContextMenu(); }, true);
+document.addEventListener('keydown', function(ev){ if(ev.key === 'Escape') closeContextMenu(); });
+
+/* ---------- 鼠标侧键 ---------- */
+/* 两级上下文：
+   - 文件管理器正常浏览：后退=向上一级；根目录时后退=回主页；前进=下一级
+   - NAS 目录选择弹窗打开时：后退=退到上级目录（一直可退到 NAS 根），前进=回到子目录
+   浏览器用 mouseup 的 button 3(后退) / 4(前进)，部分同时派发 popstate，
+   用 300ms 时间窗去重，避免一次按键触发两次跳转。 */
+(function bindSideButtons(){
+  var FWD = [];            // 文件管理器前进栈
+  var lastHandled = 0;
+
+  // NAS 弹窗的导航钩子（由 pickNasDir 注册/注销）
+  var nasNav = null;       // {back:fn, forward:fn, canBack:fn, canForward:fn}
+
+  window.__nasNavBind = function(obj){ nasNav = obj; };
+  window.__nasNavUnbind = function(){ nasNav = null; };
+
+  function guard(){
+    var now = Date.now();
+    if(now - lastHandled < 300) return false;
+    lastHandled = now;
+    return true;
+  }
+
+  function fmBack(){
+    if(STACK.length <= 1){
+      location.href = '/';
+      return;
+    }
+    FWD.push(STACK[STACK.length - 1]);
+    STACK.pop();
+    SELECTED.clear();
+    renderPath();
+    load();
+  }
+
+  function fmForward(){
+    if(!FWD.length) return;
+    STACK.push(FWD.pop());
+    SELECTED.clear();
+    renderPath();
+    load();
+  }
+
+  function nasAlive(){
+    if(!nasNav) return false;
+    if(typeof nasNav.alive === 'function' && !nasNav.alive()){
+      nasNav = null;                 // 弹窗已关闭 → 自动注销，避免残留劫持
+      return false;
+    }
+    return true;
+  }
+
+  function back(){
+    if(nasAlive()){ nasNav.back(); return; }
+    fmBack();
+  }
+
+  function forward(){
+    if(nasAlive()){ nasNav.forward(); return; }
+    fmForward();
+  }
+
+  document.addEventListener('mouseup', function(ev){
+    if(ev.button === 3){
+      if(!guard()) return;
+      ev.preventDefault();
+      back();
+    } else if(ev.button === 4){
+      if(!guard()) return;
+      ev.preventDefault();
+      forward();
+    }
+  });
+
+  window.addEventListener('popstate', function(){
+    if(!guard()) return;
+    back();
+  });
+
+  window.__fmClearForward = function(){ FWD.length = 0; };
+})();
+
+/* ---------- 属性 ---------- */
+function showProps(items){
+  if(items.length !== 1) return;
+  var it = items[0];
+  $('confirmActionTitle').textContent = '属性';
+  $('confirmActionMsg').innerHTML =
+    '<div style="text-align:left;line-height:2;font-size:13.5px">'
+    + '<div><b>名称：</b>' + esc(it.name) + '</div>'
+    + '<div><b>类型：</b>' + (it.is_dir ? '文件夹' : (it.format || '文件')) + '</div>'
+    + '<div><b>大小：</b>' + (it.is_dir ? '—' : fmtSize(it.size)) + '</div>'
+    + '<div><b>修改时间：</b>' + fmtTime(it.mtime) + '</div>'
+    + '<div><b>ID：</b><span style="font-family:monospace;font-size:12px">' + esc(it.id) + '</span></div>'
+    + '</div>';
+  var ok = $('confirmActionOkBtn');
+  ok.style.display = 'none';
+  $('confirmActionExtra').style.display = 'none';
+  $('confirmActionModal').classList.add('active');
+}
+
+/* ---------- 下载弹窗 ---------- */
+function downloadDialog(items, forceMode){
+  var isZip = items.length > 1 || items[0].is_dir;
+  var totalSize = 0;
+  items.forEach(function(i){ if(!i.is_dir) totalSize += (i.size || 0); });
+
+  var html =
+    '<div style="text-align:left">'
+    + '<div style="margin-bottom:14px;font-size:13px;color:#666">'
+    + (items.length === 1 ? esc(items[0].name) : ('共 ' + items.length + ' 项'))
+    + (totalSize ? (' · ' + fmtSize(totalSize)) : '')
+    + (items.some(function(i){return i.is_dir;}) ? ' · 含文件夹（递归下载，保留目录结构）' : '')
+    + '</div>'
+    + '<button class="btn" id="dlNas" style="width:100%;margin-bottom:6px">下载到 NAS</button>'
+    + '<div style="font-size:12px;color:#999;margin-bottom:14px;padding-left:4px;line-height:1.7">'
+    + '后台多线程下载到 NAS，按源目录结构建文件夹，关掉页面也会继续。</div>'
+    + '<button class="btn primary" id="dlLocal" style="width:100%;margin-bottom:6px">下载到本地电脑</button>'
+    + '<div style="font-size:12px;color:#999;line-height:1.7;padding-left:4px">'
+    + '选择本地文件夹后逐个下载，保留目录结构。需 Chrome / Edge。</div>'
+    + '</div>';
+
+  $('confirmActionTitle').textContent = '下载';
+  $('confirmActionMsg').innerHTML = html;
+  var ok = $('confirmActionOkBtn');
+  ok.style.display = 'none';
+  $('confirmActionExtra').style.display = 'none';
+  $('confirmActionModal').classList.add('active');
+
+  $('dlLocal').onclick = function(){
+    $('confirmActionModal').classList.remove('active');
+    startLocalDownload(items);
+  };
+  $('dlNas').onclick = function(){
+    $('confirmActionModal').classList.remove('active');
+    startNasDownload(items);
+  };
+
+  if(forceMode === 'nas') $('dlNas').click();
+  else if(forceMode === 'local') $('dlLocal').click();
+}
+
+/* ---------- 下载到 NAS（后台任务） ---------- */
+function startNasDownload(items){
+  pickNasDir(function(baseDir){
+    submitTreeDownload(items, baseDir, function(n){
+      showToast('已加入下载队列：' + n + ' 个文件，保留原目录结构', 'success');
+      openTaskPanel();
+    });
+  });
+}
+
+/* 选择 NAS 目录（在已挂载目录下浏览任意文件夹） */
+
+/* 取上一级路径（限制在 NAS 根内；已在根返回 null） */
+function nasParentOf(p){
+  var root = '/vol2/1000';
+  if(!p || p === root) return null;
+  var i = p.lastIndexOf('/');
+  if(i <= 0) return null;
+  var up = p.slice(0, i);
+  if(up.length < root.length) return null;
+  return up;
+}
+
+function pickNasDir(onPick){
+  var cur = '/vol2/1000';
+  var picked = null;
+  var nasView = localStorage.getItem('nas_view') || 'list';   // list / icon
+  var nasHistory = [];        // 前进栈（后退时压入）
+
+  // 把 NAS 弹窗的导航交给侧键处理
+  if(window.__nasNavBind){
+    window.__nasNavBind({
+      alive: function(){
+        return $('confirmActionModal').classList.contains('active');
+      },
+      back: function(){
+        var up = nasParentOf(cur);
+        if(!up || up === cur) return;      // 已在 NAS 根
+        nasHistory.push(cur);
+        cur = up;
+        render();
+      },
+      forward: function(){
+        if(!nasHistory.length) return;
+        cur = nasHistory.pop();
+        render();
+      }
+    });
+  }
+
+  function fmtTimeShort(ms){
+    if(!ms) return '';
+    var d = new Date(ms);
+    function p(n){ return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate())
+         + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function fmtSize(n){
+    n = Number(n) || 0;
+    if(n < 1024) return n + ' B';
+    if(n < 1024*1024) return (n/1024).toFixed(1) + ' KB';
+    if(n < 1024*1024*1024) return (n/1024/1024).toFixed(1) + ' MB';
+    return (n/1024/1024/1024).toFixed(2) + ' GB';
+  }
+
+  function render(){
+    fetch('/api/nas/list?path=' + encodeURIComponent(cur))
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(d.error || d.detail){
+          showToast((d.detail && (d.detail.message || d.detail)) || d.error || '读取失败', 'danger');
+          return;
+        }
+        var dirs  = (d.dirs || []).filter(function(x){ return x.name.charAt(0) !== '.'; });
+        var files = (d.files || []).filter(function(x){ return x.name.charAt(0) !== '.'; });
+        var isIcon = (nasView === 'icon');
+
+        // 文件夹在前、文件在后，同一行结构：图标 + 名称 [+ 大小 + 时间]
+        var rows = [];
+        if(d.parent && d.parent !== d.path){
+          rows.push({p: d.parent, ico:'↩', nm:'..', dt:'', sz:'', up:true});
+        }
+        dirs.forEach(function(x){ rows.push({p:x.path, ico:'📁', nm:x.name, dt:fmtTimeShort(x.mtime), sz:''}); });
+        files.forEach(function(x){ rows.push({p:null, ico:'📄', nm:x.name, dt:fmtTimeShort(x.mtime), sz:fmtSize(x.size)}); });
+
+        var html = '';
+        rows.forEach(function(r){
+          html += '<div class="nas-row'
+               +  (r.up ? ' is-up' : '')
+               +  (r.p ? '' : ' is-file') + '"'
+               +  (r.p ? ' data-p="' + esc(r.p) + '"' : '') + '>'
+               +  '<span class="nas-ico" style="flex:none">' + r.ico + '</span>'
+               +  '<span class="nas-nm">' + esc(r.nm) + '</span>'
+               +  (isIcon ? '' :
+                   '<span class="nas-sz">' + esc(r.sz) + '</span>'
+                 + '<span class="nas-dt">' + esc(r.dt) + '</span>')
+               +  '</div>';
+        });
+        if(!rows.length) html = '<div class="nas-empty">（此目录为空）</div>';
+
+        $('confirmActionTitle').textContent = '选择下载目录';
+        $('confirmActionMsg').innerHTML =
+          '<div class="nas-wrap">'
+          + '<div class="nas-head">'
+          +   '<div class="nas-path" id="nasPath">' + esc(cur) + '</div>'
+          +   '<button class="nas-icon-btn" id="nasViewToggle" title="'
+          +     (isIcon ? '切换到详细信息' : '切换到图标') + '">'
+          +     (isIcon ? '≡' : '▦') + '</button>'
+          + '</div>'
+          + '<div class="nas-list ' + (isIcon ? 'mode-icon' : 'mode-list') + '" id="nasList">'
+          +   html
+          + '</div>'
+          + '</div>';
+
+        // 弹窗尺寸固定：用 modal-fixed 锁定高度，内容超出在列表内滚动
+        var box = document.querySelector('#confirmActionModal .modal');
+        box.classList.remove('modal-tall');
+        box.classList.add('modal-fixed');
+
+        var ok = $('confirmActionOkBtn');
+        ok.style.display = '';
+        ok.textContent = '下载';
+        ok.className = 'btn primary';
+
+        var extra = $('confirmActionExtra');
+        extra.style.display = 'flex';
+        extra.style.width = 'auto';
+        extra.innerHTML = '<button class="btn success" id="nasMkdir">新建文件夹</button>';
+        $('nasMkdir').onclick = function(){ nasMkdir(); };
+
+        $('confirmActionModal').classList.add('active');
+
+        $('nasViewToggle').onclick = function(){
+          nasView = (nasView === 'icon') ? 'list' : 'icon';
+          localStorage.setItem('nas_view', nasView);
+          render();
+        };
+
+        $('nasList').querySelectorAll('.nas-row[data-p]').forEach(function(el){
+          var go = function(){ cur = el.getAttribute('data-p'); render(); };
+          if(isIcon){
+            el.ondblclick = go;      // 图标模式：双击进入
+          } else {
+            el.onclick = go;         // 列表模式：单击进入
+          }
+        });
+        ok.onclick = function(){
+          picked = cur;
+          $('confirmActionModal').classList.remove('active');
+          box.classList.remove('modal-fixed');
+          ok.onclick = null;
+          extra.style.display = 'none';
+          if(window.__nasNavUnbind) window.__nasNavUnbind();
+          onPick(picked);
+        };
+      })
+      .catch(function(e){ showToast('读取目录失败：' + e, 'danger'); });
+  }
+
+  function nasMkdir(){
+    askInput({title: '新建文件夹', label: '文件夹名称', value: '新建文件夹', okText: '创建', secondary: true})
+      .then(function(name){
+        if(name === null) return;
+        fetch('/api/nas/mkdir', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({path: cur, name: name})
+        })
+          .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+          .then(function(res){
+            if(!res.ok){
+              var m = (res.d && res.d.detail && (res.d.detail.message || res.d.detail)) || '创建失败';
+              showToast(String(m), 'danger');
+              return;
+            }
+            showToast('已创建：' + name, 'success');
+            render();
+          })
+          .catch(function(e){ showToast('创建失败：' + e, 'danger'); });
+      });
+  }
+
+  render();
+}
+
+
+
+
+/* 把选中的条目（含文件夹）按源目录结构入队 */
+function submitTreeDownload(items, baseDir, done){
+  var nodes = items.map(function(i){
+    return {id: i.id, name: i.name, is_dir: !!i.is_dir, size: i.size || 0};
+  });
+  fetch('/api/task/create', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({drive: DRIVE, nodes: nodes, target_dir: baseDir})
+  })
+    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+    .then(function(res){
+      if(!res.ok){
+        var msg = (res.d && res.d.detail && (res.d.detail.message || res.d.detail)) || '创建任务失败';
+        showToast(String(msg), 'danger');
+        return;
+      }
+      done((res.d.task_ids || []).length);
+    })
+    .catch(function(e){ showToast('请求失败：' + e, 'danger'); });
+}
+
+/* ---------- 下载到本地电脑（File System Access API，保留目录结构） ---------- */
+async function startLocalDownload(items){
+  if(!window.showDirectoryPicker){
+    showToast('当前浏览器不支持选择本地文件夹，请用 Chrome 或 Edge', 'danger');
+    return;
+  }
+
+  var nodes = items.map(function(i){
+    return {id: i.id, name: i.name, is_dir: !!i.is_dir, size: i.size || 0};
+  });
+
+  var rootHandle = null;
+  try{
+    rootHandle = await window.showDirectoryPicker({mode: 'readwrite'});
+  }catch(e){
+    return;
+  }
+  if(!rootHandle) return;
+
+  showToast('正在展开目录结构…', 'success', 2000);
+
+  var res = null;
+  try{
+    var r = await fetch('/api/task/create', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({drive: DRIVE, nodes: nodes, target_dir: '/tmp/xiaobu-local'})
+    });
+    res = await r.json();
+    if(!r.ok){
+      var m0 = (res && res.detail && (res.detail.message || res.detail)) || '创建批次失败';
+      showToast(String(m0), 'danger');
+      return;
+    }
+  }catch(e){
+    showToast('请求失败：' + e, 'danger');
+    return;
+  }
+
+  var bid = res && res.batch_id;
+  if(!bid){ showToast('没有可下载的文件', 'warning'); return; }
+
+  var entries = [];
+  try{
+    var er = await fetch('/api/task/batch/' + bid + '/entries');
+    var ed = await er.json();
+    entries = ed.items || [];
+  }catch(e){
+    showToast('读取文件清单失败：' + e, 'danger');
+    return;
+  }
+  if(!entries.length){ showToast('没有可下载的文件', 'warning'); return; }
+
+  var total = entries.length, done = 0, failed = 0;
+  var prog = document.createElement('div');
+  prog.className = 'dl-progress';
+  prog.innerHTML = '<div class="dlp-title">下载到本地：0 / ' + total + '</div>'
+                 + '<div class="dlp-bar"><i></i></div>'
+                 + '<div class="dlp-sub">准备中…</div>';
+  document.body.appendChild(prog);
+
+  function upd(label){
+    prog.querySelector('.dlp-title').textContent =
+      '下载到本地：' + done + ' / ' + total + (failed ? ('（失败 ' + failed + '）') : '');
+    prog.querySelector('.dlp-bar i').style.width = (done / total * 100).toFixed(1) + '%';
+    if(label) prog.querySelector('.dlp-sub').textContent = label;
+  }
+
+  for(var i = 0; i < entries.length; i++){
+    var it = entries[i];
+    upd(it.rel_path);
+    try{
+      var segs = it.rel_path.split('/');
+      var fname = segs.pop();
+      var dirHandle = rootHandle;
+      for(var d = 0; d < segs.length; d++){
+        dirHandle = await dirHandle.getDirectoryHandle(segs[d], {create: true});
+      }
+      var fh = await dirHandle.getFileHandle(fname, {create: true});
+      var resp = await fetch('/dl/' + encodeURIComponent(DRIVE) + '/' + encodeURIComponent(it.file_id));
+      if(!resp.ok) throw new Error('HTTP ' + resp.status);
+      var w = await fh.createWritable();
+      await resp.body.pipeTo(w);
+      done++;
+    }catch(e){
+      failed++;
+      console.warn('下载失败', it.rel_path, e);
+    }
+    upd();
+  }
+
+  prog.querySelector('.dlp-sub').textContent = '完成';
+  setTimeout(function(){
+    prog.classList.add('fade');
+    setTimeout(function(){ if(prog.parentNode) prog.remove(); }, 600);
+  }, 1800);
+  showToast('下载完成：' + done + ' 个文件' + (failed ? ('，失败 ' + failed) : ''),
+            failed ? 'warning' : 'success');
+}
+
+function render(){
+  var host = $('fileList');
+  host.className = 'filelist' + (VIEW === 'grid' ? ' grid' : '');
+  host.innerHTML = '';
+
+  var list = sorted();
+  if(!list.length){
+    host.innerHTML = '<div class="empty">此文件夹为空</div>';
+    return;
+  }
+
+  var frag = document.createDocumentFragment();
+  list.forEach(function(it){
+    var row = document.createElement('div');
+    row.className = 'row' + (SELECTED.has(it.id) ? ' selected' : '');
+    row.dataset.id = it.id;
+
+    var ico = '<span class="ico">' + iconOf(it) + '</span>';
+    var nm = '<span class="nm">' + esc(it.name) + '</span>';
+    if(VIEW === 'detail'){
+      row.innerHTML = ico + nm
+        + '<span class="sz">' + (it.is_dir ? '—' : fmtSize(it.size)) + '</span>'
+        + '<span class="dt">' + fmtTime(it.mtime) + '</span>';
+    } else {
+      row.innerHTML = ico + nm;
+    }
+
+    row.onclick = function(ev){
+      if(ev.ctrlKey || ev.metaKey){
+        if(SELECTED.has(it.id)) SELECTED.delete(it.id); else SELECTED.add(it.id);
+      } else {
+        SELECTED.clear();
+        SELECTED.add(it.id);
+      }
+      render();
+    };
+    row.ondblclick = function(){
+      if(it.is_dir) enter(it);
+      else downloadDialog([it]);
+    };
+    row.oncontextmenu = function(ev){
+      ev.preventDefault();
+      if(!SELECTED.has(it.id)){ SELECTED.clear(); SELECTED.add(it.id); render(); }
+      showContextMenu(ev.clientX, ev.clientY);
+    };
+
+    frag.appendChild(row);
+  });
+  host.appendChild(frag);
+}
+
+/* ---------- 框选（按住左键拖出选择框） ---------- */
+function initMarquee(){
+  var host = $('fileList');
+  if(!host) return;
+  var dragging = false, sx = 0, sy = 0, box = null;
+  var justMarqueed = false;    // 刚完成框选：吞掉紧随其后的一次 click
+
+  function clearBox(){
+    if(box && box.parentNode) box.parentNode.removeChild(box);
+    box = null;
+  }
+
+  function painted(){
+    host.querySelectorAll('.row').forEach(function(r){
+      r.classList.toggle('selected', SELECTED.has(r.dataset.id));
+    });
+  }
+
+  host.addEventListener('mousedown', function(ev){
+    if(ev.button !== 0) return;
+    if(ev.ctrlKey || ev.metaKey) return;   // Ctrl 点击不算框选
+    var row = ev.target.closest ? ev.target.closest('.row') : null;
+    if(row) return;                         // 点在文件行上，走正常选中
+    if(ev.target.closest('.ctx-menu')) return;
+
+    // 点在空白处：先取消已选，再开始框选
+    SELECTED.clear();
+    painted();
+
+    dragging = true;
+    justMarqueed = false;
+    sx = ev.clientX; sy = ev.clientY;
+
+    box = document.createElement('div');
+    box.className = 'marquee-box';
+    document.body.appendChild(box);
+
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    ev.preventDefault();
+  });
+
+  // 单击空白处（不拖拽）取消选择；框选刚结束时跳过
+  host.addEventListener('click', function(ev){
+    if(justMarqueed){ justMarqueed = false; return; }
+    if(ev.target.closest && ev.target.closest('.row')) return;
+    if(ev.target.closest && ev.target.closest('.ctx-menu')) return;
+    SELECTED.clear();
+    painted();
+  });
+
+  function onMove(ev){
+    if(!dragging || !box) return;
+    var x = Math.min(sx, ev.clientX), y = Math.min(sy, ev.clientY);
+    var w = Math.abs(ev.clientX - sx), h = Math.abs(ev.clientY - sy);
+    box.style.left = x + 'px';
+    box.style.top = y + 'px';
+    box.style.width = w + 'px';
+    box.style.height = h + 'px';
+
+    if(!ev.ctrlKey && !ev.metaKey) SELECTED.clear();
+    var rect = {left: x, top: y, right: x + w, bottom: y + h};
+    host.querySelectorAll('.row').forEach(function(r){
+      var b = r.getBoundingClientRect();
+      var hit = !(b.right < rect.left || b.left > rect.right ||
+                  b.bottom < rect.top || b.top > rect.bottom);
+      if(hit) SELECTED.add(r.dataset.id);
+    });
+    painted();
+  }
+
+  function onUp(){
+    // 拖动过才吃掉后续 click；纯点击不吞
+    justMarqueed = dragging && SELECTED.size > 0;
+    dragging = false;
+    clearBox();
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+  }
+}
+
+function enter(it){
+  STACK.push({id: it.id, name: it.name});
+  SELECTED.clear();
+  if(window.__fmClearForward) window.__fmClearForward();
+  renderPath();
+  load();
+}
+
+/* ---------- 导航 ---------- */
+function goUp(){
+  if(STACK.length <= 1) return;
+  STACK.pop();
+  SELECTED.clear();
+  if(window.__fmClearForward) window.__fmClearForward();
+  renderPath();
+  load();
+}
+
+/* ---------- 视图切换 ---------- */
+function paintViewBtn(){
+  var b = $('btnViewToggle');
+  if(!b) return;
+  // 当前是图标视图 → 按钮显示「详细信息」图标，点它切过去
+  b.textContent = (VIEW === 'grid') ? '≡' : '▦';
+  b.title = (VIEW === 'grid') ? '切换到详细信息' : '切换到图标';
+}
+$('btnViewToggle').onclick = function(){
+  VIEW = (VIEW === 'grid') ? 'detail' : 'grid';
+  localStorage.setItem('fm_view', VIEW);
+  paintViewBtn();
+  render();
+};
+paintViewBtn();
+
+/* ---------- 刷新 ---------- */
+$('btnRefresh').onclick = function(){
+  var btn = $('btnRefresh');
+  btnLoading(btn, true);
+  fetch('/api/drive/reset', {method:'POST'})
+    .catch(function(){})
+    .then(function(){ return load(); })
+    .then(function(){
+      btnLoading(btn, false);
+      showToast('已刷新（会话缓存已重建）', 'success');
+    });
+};
+
+/* ---------- 登录提示条 ---------- */
+function showBanner(msg){
+  $('bannerText').textContent = msg || '未登录';
+  $('banner').classList.add('active');
+}
+function hideBanner(){ $('banner').classList.remove('active'); }
+
+var qrTimer = null;
+function stopQRPoll(){ if(qrTimer){ clearInterval(qrTimer); qrTimer = null; } }
+function resetModalButtons(){
+  var ok = $('confirmActionOkBtn'), c = $('confirmActionCancelBtn');
+  ok.style.display = ''; ok.onclick = null;
+  if(c){ c.textContent = '取消'; c.onclick = null; }
+}
+
+$('bannerLogin').onclick = function(){
+  if(DRIVE === 'quark'){ openQuarkLogin(); }
+  else if(DRIVE === 'pan123'){ openPan123SettingsFile(); }
+  else showToast('该网盘登录方式尚未实现', 'warning');
+};
+
+function openQuarkLogin(){
+  fetch('/api/login/quark/qrcode', {method:'POST'})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      $('confirmActionTitle').textContent = '登录夸克网盘';
+      $('confirmActionMsg').innerHTML =
+        '<div style="text-align:center"><div id="qrBox" style="display:flex;justify-content:center;margin-bottom:12px"></div>'
+        + '<div id="qrTip" style="font-size:13px">请用夸克 App 扫码登录…</div></div>';
+      var okBtn = $('confirmActionOkBtn');
+      var cancelBtn = $('confirmActionCancelBtn');
+      okBtn.style.display = 'none';
+      okBtn.onclick = null;
+      if(cancelBtn){ cancelBtn.textContent = '关闭'; cancelBtn.onclick = function(){ stopQRPoll(); $('confirmActionModal').classList.remove('active'); resetModalButtons(); }; }
+      $('confirmActionModal').classList.add('active');
+      var img = document.createElement('img');
+      img.width = 200; img.height = 200;
+      img.src = d.qr_image;
+      $('qrBox').appendChild(img);
+      if(qrTimer) clearInterval(qrTimer);
+      var localTimer = setInterval(function(){
+        fetch('/api/login/quark/poll?qr_token=' + encodeURIComponent(d.qr_token))
+          .then(function(r){ return r.json(); })
+          .then(function(s){
+            if(s.status === 'confirmed'){
+              clearInterval(localTimer); qrTimer = null;
+              $('confirmActionModal').classList.remove('active');
+              resetModalButtons();
+              showToast('登录成功', 'success');
+              load();
+            } else if(s.status === 'scanned' && $('qrTip')){
+              $('qrTip').textContent = '已扫码，请在手机上确认…';
+            }
+          }).catch(function(){});
+      }, 1500);
+      qrTimer = localTimer;
+    })
+    .catch(function(e){ showToast('获取二维码失败', 'danger'); });
+}
+
+/* ---------- 初始化 ---------- */
+
+/* ---------- 获取 Cookie 教程（二级弹窗） ---------- */
+var COOKIE_TUTORIAL_HTML =
+  '<div style="text-align:left;line-height:1.9;font-size:13.5px">'
+  + '<div style="margin-bottom:10px">按下面步骤获取夸克网盘的 Cookie：</div>'
+  + '<ol style="padding-left:20px;margin:0">'
+  + '<li>打开 <b>pan.quark.cn</b> 并登录你的账号</li>'
+  + '<li>按 <b>F12</b> 打开开发者工具，然后<b>刷新页面</b></li>'
+  + '<li>在右侧找到 <b>Network</b> 标签</li>'
+  + '<li>刷新后在列表里找以 <b>sort</b> 开头的请求项</li>'
+  + '<li>点击该项，右侧面板里找到 <b>Cookie</b></li>'
+  + '<li>把 Cookie 整段复制</li>'
+  + '<li>回到这里粘贴到输入框，点「保存 Cookie」</li>'
+  + '</ol>'
+  + '<div style="margin-top:12px;padding:10px 12px;background:#fff7e6;border:1px solid #ffd591;'
+  + 'border-radius:8px;color:#874d00;font-size:12.5px">'
+  + '提示：Cookie 等同于登录凭证，请勿分享给他人。</div>'
+  + '</div>';
+
+function openCookieTutorial(){
+  var t = $('tutTitle'), b = $('tutBody'), m = $('tutModal');
+  if(!m){ return; }
+  t.textContent = '如何获取夸克 Cookie';
+  b.innerHTML = COOKIE_TUTORIAL_HTML;
+  m.classList.add('active');
+}
+
+/* ---------- 设置：重新扫码 / 手动填 cookie ---------- */
+$('btnSettings').onclick = function(){ openSettings(); };
+
+function openSettings(){
+  if(DRIVE === 'pan123'){ openPan123SettingsFile(); return; }
+  var html =
+    '<div style="text-align:left">'
+    + '<div style="margin-bottom:16px;font-size:13px;color:#666">当前网盘：' + esc(DRIVE) + '</div>'
+    + '<button class="btn primary" id="btnRescan" style="width:100%;margin-bottom:10px">重新扫码登录</button>'
+    + '<div style="border-top:1px solid #e8e8e8;margin:16px 0 12px"></div>'
+    + '<div style="font-size:13px;margin-bottom:6px">手动填写 Cookie</div>'
+    + '<textarea id="cookieInput" rows="5" style="width:100%;padding:8px;border:1px solid #e8e8e8;'
+    + 'border-radius:8px;font-size:12px;font-family:monospace;resize:vertical" '
+    + 'placeholder=""></textarea>'
+    + '<button class="btn" id="btnCookieHelp" style="margin-top:10px;font-size:12.5px">如何获取 Cookie？</button>'
+    + '</div>';
+
+  $('confirmActionTitle').textContent = '设置';
+  $('confirmActionMsg').innerHTML = html;
+  var ok = $('confirmActionOkBtn');
+  var cancel = $('confirmActionCancelBtn');
+  ok.style.display = '';
+  ok.textContent = '保存 Cookie';
+  ok.className = 'btn primary';
+  ok.onclick = function(){ saveCookie(); };
+  if(cancel){ cancel.textContent = '关闭'; cancel.onclick = function(){ resetModalButtons(); $('confirmActionModal').classList.remove('active'); }; }
+  $('confirmActionExtra').style.display = '';
+  $('confirmActionExtra').innerHTML = '<button class="btn" id="btnLogout" style="color:#ff4d4f;border-color:#ffccc7">退出登录</button>';
+  $('confirmActionModal').classList.add('active');
+  $('btnLogout').onclick = function(){ doLogoutLogout(); };
+
+  $('btnCookieHelp').onclick = function(){ openCookieTutorial(); };
+
+  $('btnRescan').onclick = function(){
+    $('confirmActionModal').classList.remove('active');
+    openQuarkLogin();
+  };
+
+}
+
+/* 退出登录：二次确认后删除已保存的登录信息 */
+function doLogoutLogout(){
+  doLogout(function(){ $('confirmActionModal').classList.remove('active'); load(); });
+}
+
+function doLogout(after){
+  confirmAction(
+    '确定要退出登录吗？<br><span style="font-size:12px;color:#999">将删除已保存的 Cookie，需要重新扫码或填 Cookie 才能继续使用。</span>',
+    { title: '退出登录', okText: '确认退出', okCls: 'danger', cancelText: '取消' }
+  ).then(function(yes){
+    if(!yes) return;
+    fetch('/api/drive/' + encodeURIComponent(DRIVE) + '/logout', {method:'POST'})
+      .then(function(r){ return r.json(); })
+      .then(function(){
+        showToast('已退出登录', 'success');
+        if(after) after();
+        else showBanner('未登录，请重新登录');
+      })
+      .catch(function(e){ showToast('退出失败：' + e, 'danger'); });
+  });
+}
+
+function saveCookie(){
+  if(DRIVE !== 'quark'){ showToast('该网盘暂不支持手动填 cookie', 'warning'); return; }
+  var el = $('cookieInput');
+  var ck = (el && el.value || '').trim();
+  if(!ck){ showToast('Cookie 不能为空', 'warning'); return; }
+  if(ck.indexOf('=') < 0){ showToast('Cookie 格式不正确，应包含 name=value', 'warning'); return; }
+
+  var ok = $('confirmActionOkBtn');
+  ok.disabled = true;
+  fetch('/api/drive/quark/cookie', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({cookie: ck})
+  })
+    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+    .then(function(res){
+      ok.disabled = false;
+      if(!res.ok){
+        showToast('保存失败：' + JSON.stringify(res.d.detail || res.d), 'danger');
+        return;
+      }
+      var st = res.d.status || {};
+      if(st.ok){
+        showToast('Cookie 已保存，登录成功', 'success');
+        resetModalButtons();
+        $('confirmActionModal').classList.remove('active');
+        hideBanner();
+        load();
+      } else {
+        showToast('Cookie 已保存但验证未通过：' + (st.reason || '未知原因'), 'danger');
+      }
+    })
+    .catch(function(e){ ok.disabled = false; showToast('请求失败：' + e, 'danger'); });
+}
+
+/* ---------- 123 网盘设置（文件管理器内） ---------- */
+function openPan123SettingsFile(){
+  var html =
+    '<div style="text-align:left">'
+    + '<div style="margin-bottom:16px;font-size:13px;color:#666">当前网盘：123 网盘</div>'
+    + '<div class="form-row"><label>账号</label>'
+    + '<input type="text" id="p123User" autocomplete="username" style="width:100%;padding:8px 10px;border:1px solid #e8e8e8;border-radius:8px"></div>'
+    + '<div class="form-row"><label>密码</label>'
+    + '<input type="password" id="p123Pass" autocomplete="current-password" style="width:100%;padding:8px 10px;border:1px solid #e8e8e8;border-radius:8px"></div>'
+    + '</div>';
+
+  $('confirmActionTitle').textContent = '登录 123 网盘';
+  $('confirmActionMsg').innerHTML = html;
+  var ok = $('confirmActionOkBtn');
+  var cancel = $('confirmActionCancelBtn');
+  ok.style.display = '';
+  ok.textContent = '登录';
+  ok.className = 'btn primary';
+  ok.onclick = function(){
+    var u = (($('p123User') || {}).value || '').trim();
+    var pw = ($('p123Pass') || {}).value || '';
+    if(!u || !pw){ showToast('账号和密码都要填', 'warning'); return; }
+    ok.disabled = true;
+    fetch('/api/drive/pan123/credentials', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({passport: u, password: pw})
+    })
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+      .then(function(res){
+        ok.disabled = false;
+        if(!res.ok){
+          var msg = (res.d && res.d.detail && (res.d.detail.message || res.d.detail)) || '登录失败';
+          showToast(String(msg), 'danger');
+          return;
+        }
+        var st = res.d.status || {};
+        if(st.ok){
+          showToast('登录成功', 'success');
+          resetModalButtons();
+          $('confirmActionModal').classList.remove('active');
+          hideBanner();
+          load();
+        } else {
+          showToast('登录失败：' + (st.reason || '未知'), 'danger');
+        }
+      })
+      .catch(function(e){ ok.disabled = false; showToast('请求失败：' + e, 'danger'); });
+  };
+  if(cancel){ cancel.textContent = '关闭'; cancel.onclick = function(){ resetModalButtons(); $('confirmActionModal').classList.remove('active'); }; }
+  $('confirmActionExtra').style.display = '';
+  $('confirmActionExtra').innerHTML = '<button class="btn" id="btnLogout" style="color:#ff4d4f;border-color:#ffccc7">退出登录</button>';
+  $('confirmActionModal').classList.add('active');
+  $('btnLogout').onclick = function(){
+    confirmAction(
+      '确定要退出 123 网盘登录吗？<br><span style="font-size:12px;color:#999">将删除已保存的账号信息。</span>',
+      { title:'退出登录', okText:'确认退出', okCls:'danger' }
+    ).then(function(yes){
+      if(!yes) return;
+      fetch('/api/drive/pan123/logout', {method:'POST'})
+        .then(function(r){ return r.json(); })
+        .then(function(){
+          showToast('已退出登录', 'success');
+          $('confirmActionModal').classList.remove('active');
+          showBanner('未登录 123 网盘');
+        })
+        .catch(function(e){ showToast('退出失败：' + e, 'danger'); });
+    });
+  };
+}
+
+$('btnTasks').onclick = function(){ openTaskPanel(); };
+$('btnHome').onclick = function(){ location.href = '/'; };
+$('btnUp').onclick = goUp;
+renderPath();
+render();
+initMarquee();
+load();
+
+/* ---------- 弹窗右上角 X 关闭 ---------- */
+function initModalClose(){
+  document.querySelectorAll('.modal-x').forEach(function(btn){
+    btn.onclick = function(ev){
+      ev.stopPropagation();
+      var id = btn.getAttribute('data-close');
+      var m = document.getElementById(id);
+      if(m) m.classList.remove('active');
+    };
+  });
+}
+if(document.readyState === 'loading'){
+  document.addEventListener('DOMContentLoaded', initModalClose);
+}else{
+  initModalClose();
+}
+
+/* ---------- 带 ?tasks=1 时自动打开任务面板 ---------- */
+var TASKS_AUTO_OPEN = params.get('tasks');
+if(TASKS_AUTO_OPEN === '1'){
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', function(){ setTimeout(openTaskPanel, 400); });
+  }else{
+    setTimeout(openTaskPanel, 400);
+  }
+}
+
+/* ---------- P9 文件操作：复制 / 剪切 / 粘贴 / 重命名 / 新建文件夹 ---------- */
+function doClip(mode, items){
+  CLIP = {
+    mode: mode,
+    ids: items.map(function(i){ return i.id; }),
+    names: items.map(function(i){ return i.name; })
+  };
+  showToast((mode === 'cut' ? '已剪切 ' : '已复制 ') + items.length + ' 项', 'success');
+}
+
+function postJson(url, body, okMsg, after){
+  return fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  })
+    .then(function(r){ return r.json().then(function(d){ return {ok: r.ok, d: d}; }); })
+    .then(function(res){
+      if(!res.ok){
+        var m = (res.d && res.d.detail && (res.d.detail.message || res.d.detail)) || '操作失败';
+        showToast(String(m), 'danger');
+        return;
+      }
+      if(okMsg) showToast(okMsg, 'success');
+      if(after) after(res.d);
+    })
+    .catch(function(e){ showToast('请求失败：' + e, 'danger'); });
+}
+
+function doPaste(){
+  if(!CLIP) return;
+  var target = currentDir().id;
+  var isCut = (CLIP.mode === 'cut');
+  var url = '/api/file/' + encodeURIComponent(DRIVE) + (isCut ? '/move' : '/copy');
+  var n = CLIP.ids.length;
+  postJson(url, {ids: CLIP.ids, target_id: target},
+    (isCut ? '已移动到当前目录：' : '已复制到当前目录：') + n + ' 项',
+    function(){
+      if(isCut) CLIP = null;
+      load();
+    });
+}
+
+/* 统一风格的输入弹窗（替代 window.prompt） */
+function askInput(opts){
+  return new Promise(function(resolve){
+    opts = opts || {};
+    var html = '<div style="text-align:left">'
+      + formRow(opts.label || '名称',
+          '<input id="askInputField" class="ask-input" type="text" value="'
+          + esc(opts.value || '') + '" placeholder="' + esc(opts.placeholder || '') + '">')
+      + (opts.hint ? '<div class="ask-hint">' + esc(opts.hint) + '</div>' : '')
+      + '</div>';
+
+    $('confirmActionTitle').textContent = opts.title || '请输入';
+    $('confirmActionMsg').innerHTML = html;
+    var ok = $('confirmActionOkBtn');
+    ok.style.display = '';
+    ok.textContent = opts.okText || '确定';
+    ok.className = 'btn primary ' + (opts.okCls || '');
+    $('confirmActionExtra').style.display = 'none';
+    $('confirmActionModal').classList.add('active');
+
+    var inp = $('askInputField');
+    setTimeout(function(){ if(inp){ inp.focus(); inp.select(); } }, 60);
+
+    function finish(val){
+      ok.onclick = null;
+      $('confirmActionModal').classList.remove('active');
+      resolve(val);
+    }
+
+    ok.onclick = function(){
+      var v = (inp && inp.value || '').trim();
+      if(!v){ showToast('不能为空', 'warning'); return; }
+      finish(v);
+    };
+    if(inp){
+      inp.onkeydown = function(ev){
+        if(ev.key === 'Enter'){ ok.click(); }
+        else if(ev.key === 'Escape'){ finish(null); }
+      };
+    }
+  });
+}
+
+function doMkdir(){
+  askInput({title: '新建文件夹', label: '文件夹名称', value: '新建文件夹',
+            okText: '创建'})
+    .then(function(name){
+      if(name === null) return;
+      postJson('/api/file/' + encodeURIComponent(DRIVE) + '/mkdir',
+        {parent_id: currentDir().id, name: name},
+        '已创建：' + name,
+        function(){ load(); });
+    });
+}
+
+function doRename(item){
+  if(!item) return;
+  askInput({title: '重命名', label: '新名称', value: item.name,
+            okText: '重命名',
+            hint: item.is_dir ? '文件夹' : (item.format || '文件')})
+    .then(function(name){
+      if(name === null || name === item.name) return;
+      postJson('/api/file/' + encodeURIComponent(DRIVE) + '/rename',
+        {file_id: item.id, new_name: name},
+        '已重命名为：' + name,
+        function(){ load(); });
+    });
+}
+
+
+function showDirProps(){
+  var d = currentDir();
+  $('confirmActionTitle').textContent = '属性';
+  $('confirmActionMsg').innerHTML =
+    '<div style="text-align:left;line-height:2;font-size:13.5px">'
+    + '<div><b>名称：</b>' + esc(d.name) + '</div>'
+    + '<div><b>类型：</b>文件夹</div>'
+    + '<div><b>位置：</b>' + esc(STACK.map(function(x){ return x.name; }).join(' / ')) + '</div>'
+    + '<div><b>ID：</b><span style="font-family:monospace;font-size:12px">' + esc(d.id) + '</span></div>'
+    + '</div>';
+  var ok = $('confirmActionOkBtn');
+  ok.style.display = 'none';
+  $('confirmActionExtra').style.display = 'none';
+  $('confirmActionModal').classList.add('active');
+}
+
+/* 上传入口：P8 后端未完成，先给明确提示 */
+function uploadPickFiles(){
+  showToast('上传功能正在开发（P8），暂时不可用', 'warning');
+}
+
+function doDelete(items){
+  if(!items || !items.length) return;
+  var n = items.length;
+  var names = items.slice(0, 3).map(function(i){ return i.name; }).join('、')
+            + (n > 3 ? ' 等 ' + n + ' 项' : '');
+  confirmAction('确定删除 ' + esc(names) + ' 吗？<br>'
+      + '<span style="font-size:12px;color:#999">会移入网盘回收站，可恢复。</span>',
+      {title: '删除', okText: '删除', okCls: 'danger'})
+    .then(function(yes){
+      if(!yes) return;
+      postJson('/api/file/' + encodeURIComponent(DRIVE) + '/delete',
+        {ids: items.map(function(i){ return i.id; }),
+         parent_id: currentDir().id},
+        '已删除 ' + n + ' 项（可在回收站恢复）',
+        function(){ SELECTED.clear(); load(); });
+    });
+}

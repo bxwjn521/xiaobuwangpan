@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>目录授权结果</title>
+<style>
+  body{margin:0;padding:32px;background:#f5f6fa;color:#333;font:15px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+  .box{max-width:520px;margin:0 auto;background:#fff;border:1px solid #e8e8e8;border-radius:12px;padding:24px}
+  h1{margin:0 0 12px;font-size:18px;color:#000}
+  p{margin:8px 0}
+  .err{color:#cf1322}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>目录授权</h1>
+  <p id="msg">正在处理授权结果…</p>
+</div>
+<script>
+(function(){
+  var q = new URLSearchParams(window.location.search);
+  var paths = [];
+  try {
+    var raw = q.get('path');
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) paths = parsed.filter(function(x){ return typeof x === 'string'; });
+    }
+  } catch (e) {}
+  var result = {
+    status: q.get('status') || '',
+    error: q.get('error') || '',
+    method: q.get('method') || '',
+    appName: q.get('appName') || '',
+    state: q.get('state') || '',
+    paths: paths
+  };
+  var ok = result.status === 'success';
+  var msg = document.getElementById('msg');
+  if (window.opener && !window.opener.closed) {
+    window.opener.postMessage({
+      type: 'xiaobu:auth',
+      status: result.status,
+      error: result.error,
+      state: result.state,
+      paths: result.paths
+    }, window.location.origin);
+    msg.textContent = ok ? '授权成功，窗口即将关闭…' : '授权未完成，窗口即将关闭…';
+    setTimeout(function(){ window.close(); }, 800);
+  } else {
+    msg.textContent = ok ? '授权成功，可以关闭此窗口。' : ('授权未完成：' + (result.error || '未知错误'));
+    msg.className = ok ? '' : 'err';
+  }
+})();
+</script>
+</body>
+</html>

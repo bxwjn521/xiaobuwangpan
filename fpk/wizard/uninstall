@@ -1,0 +1,23 @@
+[
+    {
+        "stepTitle": "卸载小布网盘工具",
+        "items": [
+            {
+                "type": "radio",
+                "field": "wizard_keep_data",
+                "label": "卸载时是否保留数据",
+                "initValue": "true",
+                "options": [
+                    {
+                        "label": "保留数据：登录信息、历史记录、设置和任务原样保留，重装后可直接使用，无需重新登录",
+                        "value": "true"
+                    },
+                    {
+                        "label": "不保留数据：彻底清除登录信息、历史记录、设置和任务，重装后需要重新登录并重新配置；⚠ 此操作不可恢复",
+                        "value": "false"
+                    }
+                ]
+            }
+        ]
+    }
+]

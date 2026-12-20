@@ -1,0 +1,21 @@
+/* 手机版 / 电脑版切换按钮，桌面与手机共用 */
+.ui-mode-switch{
+  position:fixed;z-index:100000;
+  left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));
+  transform:translateX(-50%);
+  padding:6px 14px;border-radius:999px;
+  border:1px solid rgba(0,0,0,.14);
+  background:rgba(255,255,255,.92);
+  color:#555;font-size:12px;line-height:1.4;
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  box-shadow:0 2px 10px rgba(0,0,0,.12);
+  cursor:pointer;opacity:.62;transition:.15s;
+  white-space:nowrap;
+}
+.ui-mode-switch:hover{opacity:1;border-color:#2f6bff;color:#2f6bff}
+@media (orientation:landscape){
+  .ui-mode-switch{
+    bottom:calc(8px + env(safe-area-inset-bottom,0px));
+    left:calc(50% + env(safe-area-inset-left,0px));
+  }
+}

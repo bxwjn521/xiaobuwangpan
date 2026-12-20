@@ -1,0 +1,88 @@
+[
+    {
+        "stepTitle": "说明",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "欢迎使用小布网盘工具：多网盘聚合管理工具，在飞牛 NAS 上统一管理夸克、123、115、光鸭、百度等网盘。<br><br><b>文件管理</b>：浏览、搜索、上传、下载、移动、复制、删除、同步、备份、回收站<br><b>转存</b>：分享链接解析、自动转存、批量转存、自动重命名影视文件名后转存、自定义正则重命名<br><b>搜索</b>：内置网盘搜索工具，可一键建立转存任务并在链接失效后自动换链<br><b>影视</b>：自动改名整理剧集并下载到本地<br><b>后台任务</b>：定时备份、下载/上传队列、夸克签到<br><b>访问方式</b>：通过应用自身端口访问，使用下面的账号密码登录"
+            },
+            {
+                "type": "tips",
+                "helpText": "<font size=\"4\"><b>安装后请在应用内登录网盘账号，并在首次使用时授权需要访问的 NAS 目录。</b></font>"
+            },
+            {
+                "type": "text",
+                "field": "wizard_app_title",
+                "label": "应用显示名称",
+                "initValue": "小布网盘",
+                "helpText": "用于首页大标题和飞牛桌面快捷方式，最长 20 个字符。重装并保留数据时沿用上次名称。",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请输入应用显示名称"
+                    },
+                    {
+                        "max": 20,
+                        "message": "名称不能超过 20 个字符"
+                    }
+                ]
+            },
+            {
+                "type": "text",
+                "field": "wizard_login_user",
+                "label": "登录账号",
+                "initValue": "666",
+                "helpText": "用于登录小布网盘，不是飞牛 NAS 账号。",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请输入登录账号"
+                    }
+                ]
+            },
+            {
+                "type": "password",
+                "field": "wizard_login_pass",
+                "label": "登录密码",
+                "initValue": "666",
+                "helpText": "登录小布网盘使用，至少 3 位；可在应用内「登录设置」修改。",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请输入登录密码"
+                    },
+                    {
+                        "min": 3,
+                        "message": "密码至少 3 位"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "stepTitle": "服务端口",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "配置小布网盘 Web 服务监听的端口，安装后桌面图标会使用这里的端口。安装后也可以在应用设置中修改端口。"
+            },
+            {
+                "type": "text",
+                "field": "wizard_app_port",
+                "label": "服务端口",
+                "initValue": "4567",
+                "description": "应用 Web 服务监听端口",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请输入服务端口"
+                    },
+                    {
+                        "pattern": "^(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3})$",
+                        "message": "端口必须是 1 到 65535 之间的数字"
+                    }
+                ]
+            }
+        ]
+    }
+]

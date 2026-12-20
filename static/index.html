@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>/* 全局屏蔽浏览器原生右键菜单（复制/粘贴/检查元素等）；应用自己的右键菜单仍然正常弹出。
+   输入框（input / textarea / 可编辑区域）单独放开，保留浏览器的右键粘贴。 */
+document.addEventListener('contextmenu', function (ev) {
+  var t = ev.target;
+  if (t && t.closest && t.closest('input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]')) return;
+  if (ev.cancelable) ev.preventDefault();
+}, true);</script>
+<script>window.__errs=[];window.addEventListener("error",function(e){try{window.__errs.push((e.message||"")+" @ "+(e.filename||"")+":"+e.lineno)}catch(x){}},true);</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小布网盘</title>
+<link rel="icon" href="static/img/favicon.ico?v=3" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="static/img/logo-192.png?v=3">
+<link rel="apple-touch-icon" sizes="180x180" href="static/img/apple-touch-icon.png?v=3">
+<link rel="manifest" href="static/manifest.json?v=3">
+<link rel="stylesheet" href="static/css/app.css?v=20261220j1">
+<link rel="stylesheet" href="static/css/home.css?v=20261126a120">
+<link rel="stylesheet" href="static/css/search.css?v=20261212a1">
+<link rel="stylesheet" href="static/css/catalog.css?v=20261126a17">
+<link rel="stylesheet" href="static/css/scrape.css?v=20261214a2">
+<link rel="stylesheet" href="static/css/merge.css?v=20261203a19">
+<link rel="stylesheet" href="static/css/ui-switch.css?v=20261119a1">
+</head>
+<body class="home-body">
+
+<div class="home-wrap">
+  <header class="home-head">
+    <h1>小布网盘</h1>
+    <div class="home-sub" id="homeSub">加载中…</div>
+  </header>
+
+  <div class="blocks" id="blocks"></div>
+</div>
+
+<button class="home-cards-btn" id="homeCardsBtn" data-tip="主页显示设置" aria-label="主页显示设置">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+</button>
+<div id="homeSearchFab"></div>
+<div id="homeFab"></div>
+<div id="homeTaskFab"></div>
+<div id="homeAddFab"></div>
+<div id="homeScrapeFab"></div>
+
+<!-- 通用弹窗容器 -->
+<div class="modal-mask" id="confirmActionModal">
+  <div class="modal">
+    <div class="modal-head"><span id="confirmActionTitle">确认操作</span><button class="modal-x" data-close="confirmActionModal" title="关闭">×</button></div>
+    <div class="modal-body" id="confirmActionMsg"></div>
+    <div class="modal-foot">
+      <div id="confirmActionExtra" style="display:none;gap:10px;margin-right:auto"></div>
+      <button class="btn primary" id="confirmActionOkBtn">确认</button>
+      <button class="btn" id="confirmActionCancelBtn">取消</button>
+    </div>
+  </div>
+</div>
+<!-- 光鸭分享设置 -->
+<div class="modal-mask" id="gyShareModal">
+  <div class="modal gy-share-modal">
+    <div class="modal-head"><span id="gyShareTitle">分享设置</span><button class="modal-x" data-close="gyShareModal" title="关闭">×</button></div>
+    <div class="modal-body" id="gyShareBody"></div>
+  </div>
+</div>
+<!-- 光鸭分享链接模板设置 -->
+<div class="modal-mask" id="shareTemplateModal">
+  <div class="modal share-tpl-modal">
+    <div class="modal-head"><span>模板设置</span><button class="modal-x" data-close="shareTemplateModal" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="tpl-editor" id="shareTplEditor" contenteditable="true" spellcheck="false"></div>
+      <div class="tpl-tip">如需恢复默认分享模板，可点击<a href="javascript:void 0" id="shareTplReset">恢复默认</a>。</div>
+      <div class="tpl-insert">插入变量：<button type="button" class="tpl-insert-btn" data-var="filename">文件名</button><button type="button" class="tpl-insert-btn" data-var="link">链接内容</button></div>
+    </div>
+    <div class="modal-foot"><button class="btn primary" id="shareTplSave">保存模板</button></div>
+  </div>
+</div>
+<div class="modal-mask" id="homeCardsModal">
+  <div class="modal home-cards-modal">
+    <div class="modal-head"><span>网盘管理</span><button class="modal-x" data-close="homeCardsModal" title="关闭">×</button></div>
+    <div class="modal-body" id="homeCardsBody"></div>
+    <div class="modal-foot"><button class="btn success" id="tmdbAccountBtn">TMDB 账号</button><button class="btn" id="loginSettingsBtn">登录设置</button><button class="btn" id="updateBtn" type="button">检查更新</button><span style="flex:1 1 auto"></span><button class="btn silver" id="authDirsBtn">目录授权</button><button class="btn primary" id="homeCardsSave">保存</button></div>
+  </div>
+</div>
+
+<!-- 登录设置 -->
+<div class="modal-mask modal-mask-sub" id="loginSettingsModal">
+  <div class="modal modal-sub login-settings-modal">
+    <div class="modal-head"><span>登录设置</span><button class="modal-x" data-close="loginSettingsModal" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="ls-field"><label class="ls-label" for="loginSetUser">账号</label><input class="ls-input" id="loginSetUser" autocomplete="username"></div>
+      <div class="ls-field"><label class="ls-label" for="loginSetOld">旧密码</label><input class="ls-input" id="loginSetOld" type="password" autocomplete="current-password"></div>
+      <div class="ls-field"><label class="ls-label" for="loginSetNew">新密码</label><input class="ls-input" id="loginSetNew" type="password" autocomplete="new-password" placeholder="留空则不修改"></div>
+      <div class="ls-field"><label class="ls-label" for="loginSetConfirm">确认新密码</label><input class="ls-input" id="loginSetConfirm" type="password" autocomplete="new-password"></div>
+      <div class="ls-error" id="loginSetError"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn danger" id="loginSetLogout" style="margin-right:auto">退出登录</button>
+      <button class="btn" data-close="loginSettingsModal">取消</button>
+      <button class="btn primary" id="loginSetSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- TMDB 账号设置 -->
+<div class="modal-mask modal-mask-sub" id="tmdbModal">
+  <div class="modal tmdb-modal">
+    <div class="modal-head"><span>TMDB 账号</span><button class="modal-x" data-close="tmdbModal" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label>API Key</label>
+        <div class="tmdb-key-wrap">
+          <input id="tmdbApiKey" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴 TMDB API Key（v3 auth）">
+          <button type="button" class="tmdb-eye" id="tmdbEyeBtn" title="显示明文" aria-label="显示明文">
+            <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>
+            <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M3 3l18 18"/><path d="M10.6 6.1A10.9 10.9 0 0 1 12 6c6.5 0 10 6 10 6a17.4 17.4 0 0 1-3.3 3.9"/><path d="M6.6 6.6C3.6 8.5 2 12 2 12s3.5 6.5 10 6.5c1.6 0 3-.4 4.2-1"/><path d="M9.9 9.9a2.6 2.6 0 0 0 3.6 3.6"/></svg>
+          </button>
+        </div>
+        <div class="form-tip">只保存在本机，用于查询电影年份，不会上传到任何第三方。</div>
+      </div>
+      <div class="form-row">
+        <label>代理地址（可选）</label>
+        <input id="tmdbProxy" type="text" autocomplete="off" spellcheck="false" placeholder="选填，留空则直连">
+        <div class="form-tip">直连不上 TMDB 时填写，留空则直连。</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn success" id="tmdbHelpBtn" style="margin-right:auto">如何获取 API Key</button>
+      <button class="btn danger" id="tmdbClearBtn">清空</button>
+      <button class="btn primary" id="tmdbSaveBtn">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- TMDB 选片（查年份） -->
+<div class="modal-mask modal-mask-sub" id="tmdbPickModal">
+  <div class="modal tmdb-pick-modal">
+    <div class="modal-head"><span id="tmdbPickTitle">选择电影</span><button class="modal-x" data-close="tmdbPickModal" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="tmdb-pick-search">
+        <input id="tmdbPickQuery" class="tr-input" placeholder="输入电影名" autocomplete="off" spellcheck="false">
+        <button class="btn primary" id="tmdbPickSearch">搜索</button>
+      </div>
+      <div class="tmdb-pick-grid" id="tmdbPickGrid"></div>
+    </div>
+    <div class="modal-foot"><button class="btn" id="tmdbPickEditMeta" style="margin-right:auto">编辑元信息</button><button class="btn" data-close="tmdbPickModal">取消</button><button class="btn primary" id="tmdbPickConfirm">确认</button></div>
+  </div>
+</div>
+
+<!-- TMDB 教程 -->
+<div class="modal-mask modal-mask-sub" id="tmdbHelpModal">
+  <div class="modal tmdb-help-modal">
+    <div class="modal-head"><span>如何获取 TMDB API Key</span><button class="modal-x" data-close="tmdbHelpModal" title="关闭">×</button></div>
+    <div class="modal-body">
+      <ol class="tmdb-steps">
+        <li><b>注册账号</b>
+          <div>打开 <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener">themoviedb.org</a> 注册（免费），已有账号直接登录，看不懂可以用浏览器翻译辅助一下。</div>
+          <ul class="tmdb-sub">
+            <li>用户名、密码随意，<b>邮箱一定要填一个能马上收信的</b>。</li>
+            <li>填完注册信息后，去邮箱点确认邮件里的确认链接。</li>
+            <li>注册后会看到下面这个提示，说明还没验证邮箱：</li>
+          </ul>
+          <div class="tmdb-note">
+            <div class="tmdb-note-title">Account verification required</div>
+            <div>Your email address hasn't been verified. Please click the verification link in the email that was sent to the address you signed up with. (Don't forget to check your spam folder.)</div>
+            <div class="tmdb-note-cn">中文：邮箱未验证。请打开你填写的邮箱，点击确认链接（找不到就看一下垃圾邮件）。</div>
+          </div>
+          <div class="tmdb-sub">点完确认链接后，在打开的网页里输入注册时的账号密码即可登录。</div>
+        </li>
+        <li><b>进入设置</b>
+          <div>登录后点右上角头像，进入 <b>Settings / 设置</b>。</div>
+        </li>
+        <li><b>申请 API Key</b>
+          <div>在左侧菜单点 <b>API</b>，再点 <b>Request an API Key / 要生成新的 API 密钥</b>。</div>
+        </li>
+        <li><b>填写申请</b>
+          <div>类型选择 <b>Developer</b>，用途选择「<b>仅供我个人使用</b>」，弹出的对话框中勾选后确认。</div>
+          <div class="tmdb-field">Application URL / 应用网址 <span class="tmdb-req">需要填写如下内容</span></div>
+          <div class="tmdb-snippet-wrap"><button type="button" class="tmdb-copy">复制</button><pre class="tmdb-snippet">http://localhost</pre></div>
+          <div class="tmdb-field">Application Summary / 应用简介 <span class="tmdb-req">需要填写如下内容</span></div>
+          <div class="tmdb-snippet-wrap"><button type="button" class="tmdb-copy">复制</button><pre class="tmdb-snippet">I will use the TMDB API for local media library management. It is a non-commercial personal project. The API will be used to fetch movie and TV metadata, posters and backdrops to organize my local video collection. This application will not be published to public, and all TMDB attribution requirements will be followed.</pre></div>
+          <ul class="tmdb-sub">
+            <li>应用名称、地址等随便填，<b>姓、名和地址多写几个字</b>（例如「小琉璃爱梦莲泪冰雪殇灵梦梦爱樱梦渺落璃见梦然丝伤青」），否则表单不认。</li>
+            <li>最后提交申请。</li>
+          </ul>
+        </li>
+        <li><b>复制并保存</b>
+          <div>申请通过后，复制 <b>API Key</b> 那一串，粘贴回弹窗保存，至此结束。</div>
+        </li>
+        <li><b>连接失败怎么办</b>
+          <div>国内网络不稳定时需要代理，在「代理地址」里填你的代理，例如 <code>http://127.0.0.1:7890</code>。</div>
+        </li>
+      </ol>
+      <div class="form-tip">Key 只保存在你自己的 NAS 上，每个用户各用各的，互不影响。</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn primary" data-close="tmdbHelpModal">知道了</button>
+    </div>
+  </div>
+</div>
+<!-- 在线升级 -->
+<div class="modal-mask" id="updateModal">
+  <div class="modal upd-modal">
+    <div class="modal-head"><span>在线升级</span><button class="modal-x" id="updCloseX" title="关闭">×</button></div>
+    <div class="modal-body" id="updBody"></div>
+    <div class="modal-foot">
+      <button class="btn" type="button" id="updCheckBtn">检查更新</button>
+      <button class="btn primary" type="button" id="updStartBtn" style="display:none">立即更新</button>
+      <button class="btn" type="button" id="updCloseBtn">关闭</button>
+    </div>
+  </div>
+</div>
+<div class="modal-mask" id="modal"><div class="modal"><div class="modal-body">占用</div></div></div>
+
+
+<!-- 网盘工作台 -->
+<div class="modal-mask ws-floating" id="fmModal">
+  <div class="modal fm-modal ws-modal">
+    <div class="modal-head">
+      <span id="fmTitle">文件管理器</span>
+      <button class="modal-x" data-close="fmModal" title="关闭">×</button>
+    </div>
+    <div class="ws-shell">
+      <aside class="ws-side">
+        <div class="ws-nav">
+          <button class="ws-nav-item active" data-ws="files"><svg class="ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 1 .1.2H18a2 2 0 0 1 2 2v2"/></svg>文件</button>
+          <button class="ws-nav-item" data-ws="transfer"><svg class="ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg>传输</button>
+          <button class="ws-nav-item" data-ws="backup"><svg class="ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></svg>备份</button>
+          <button class="ws-nav-item" data-ws="share"><svg class="ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg>分享</button>
+          <button class="ws-nav-item" data-ws="direct"><svg class="ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>直链</button>
+          <button class="ws-nav-item" data-ws="trash"><svg class="ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>回收站</button>
+        </div>
+        <div class="ws-side-foot">
+          <button class="ws-nav-item" data-ws="sign" id="wsSignNav" style="display:none"><svg class="ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>签到</button>
+        </div>
+      </aside>
+      <div class="ws-main">
+        <section class="ws-pane active" data-pane="files">
+          <div class="fm-toolbar">
+            <button class="icon-btn" id="fmBtnRefresh" title="刷新"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
+            <div class="path-bar crumbs" id="fmPathBar"></div>
+            <div class="fm-search">
+              <select id="fmSearchScope" title="搜索范围">
+                <option value="current" selected>当前</option>
+                <option value="all">全盘</option>
+              </select>
+              <input id="fmSearchInput" type="text" placeholder="搜索当前目录…" autocomplete="off">
+              <button id="fmSearchGo" title="搜索" type="button">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+              </button>
+              <button id="fmSearchClear" title="清除搜索" type="button">×</button>
+            </div>
+            <button class="icon-btn" id="fmViewToggle" title="切换视图">▦</button>
+          </div>
+          <div class="filelist fm-list" id="fmList"></div>
+          <div class="fm-props" id="fmProps"></div>
+        </section>
+        <section class="ws-pane" data-pane="transfer">
+          <div id="wsTransferPane" class="ws-transfer-host"></div>
+        </section>
+        <section class="ws-pane" data-pane="backup">
+          <div id="wsBackupPane" class="ws-pane-body"></div>
+        </section>
+        <section class="ws-pane" data-pane="share">
+          <div id="wsSharePane" class="ws-pane-body"></div>
+        </section>
+        <section class="ws-pane" data-pane="direct">
+          <div id="wsDirectPane" class="ws-pane-body"></div>
+        </section>
+        <section class="ws-pane" data-pane="trash">
+          <div id="wsTrashPane" class="ws-pane-body"></div>
+        </section>
+        <section class="ws-pane" data-pane="settings">
+          <div id="wsSettingsPane" class="ws-settings-host"></div>
+        </section>
+        <section class="ws-pane ws-sign-pane" data-pane="sign" id="signPaneRoot">
+          <div class="ws-pane-head">
+            <span id="signTitle">夸克签到</span>
+            <span id="signSummary" class="sign-summary"></span>
+          </div>
+          <div class="ws-sign-body">
+            <div class="sign-side">
+              <input id="signSearch" class="sign-search" type="text" placeholder="搜索账号…">
+              <div class="sign-filters">
+                <button class="sign-filter active" data-filter="all">全部</button>
+                <button class="sign-filter" data-filter="pending">待签</button>
+                <button class="sign-filter" data-filter="error">异常</button>
+              </div>
+              <div class="sign-acc-list" id="signAccList"></div>
+            </div>
+            <div class="sign-detail" id="signDetail"></div>
+          </div>
+          <div class="ws-sign-foot">
+            <button class="btn" id="signAddBtn">+ 添加账号</button>
+            <button class="btn primary" id="signFootClose">关闭</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 教程二级弹窗 -->
+<!-- 二级确认弹窗（独立容器，浮在一级弹窗之上） -->
+<div class="modal-mask modal-mask-sub" id="subConfirmModal">
+  <div class="modal modal-sub">
+    <div class="modal-head"><span id="subConfirmTitle">确认操作</span><button class="modal-x" data-close="subConfirmModal" title="关闭">×</button></div>
+    <div class="modal-body" id="subConfirmMsg"></div>
+    <div class="modal-foot">
+      <div id="subConfirmExtra" style="display:none;gap:10px;margin-right:auto"></div>
+      <button class="btn primary" id="subConfirmOkBtn">确认</button>
+      <button class="btn" id="subConfirmCancelBtn">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask modal-mask-sub" id="askInputModal">
+  <div class="modal modal-sub">
+    <div class="modal-head"><span id="askInputTitle">请输入</span><button class="modal-x" data-close="askInputModal" title="关闭">×</button></div>
+    <div class="modal-body" id="askInputMsg"></div>
+    <div class="modal-foot">
+      <button class="btn primary" id="askInputOkBtn">确定</button>
+      <button class="btn" id="askInputCancelBtn">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 下载扫描进度弹窗 -->
+<div class="modal-mask" id="treeProgressModal">
+  <div class="modal modal-progress">
+    <div class="modal-head"><span id="tpTitle">正在处理</span><button class="modal-x" id="tpCloseX" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="tp-bar"><div class="tp-fill" id="tpFill" style="width:0%"></div></div>
+      <div class="tp-text" id="tpText">准备中…</div>
+      <div class="tp-sub" id="tpSub"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="tpBgBtn">后台运行</button>
+      <button class="btn danger" id="tpCancelBtn">取消添加</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="tutModal">
+  <div class="modal tut-modal">
+    <div class="modal-head"><span id="tutTitle">如何获取夸克 Cookie</span><button class="modal-x" data-close="tutModal" title="关闭">×</button></div>
+    <div class="modal-body" id="tutBody"></div>
+  </div>
+</div>
+
+<div class="modal-mask" id="signHistModal">
+  <div class="modal sign-hist-modal">
+    <div class="modal-head">
+      <span id="signHistTitle">签到历史</span>
+      <button class="modal-x" data-close="signHistModal" title="关闭">×</button>
+    </div>
+    <div class="modal-body" id="signHistBody"></div>
+    <div class="modal-foot">
+      <button class="btn" id="signHistRefresh">刷新</button>
+      <button class="btn primary" id="signHistClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 转存下载任务中心 -->
+<div class="modal-mask ws-floating" id="transferModal">
+  <div class="modal transfer-modal">
+    <div class="modal-head"><span>转存下载任务中心</span><button class="modal-x" data-close="transferModal" title="关闭">×</button></div>
+    <div class="modal-body" id="transferBody"></div>
+    <div class="modal-foot" id="transferFoot"></div>
+  </div>
+</div>
+
+<!-- 解析成功后：浏览分享目录 -->
+<div class="modal-mask" id="trSourceModal">
+  <div class="modal tr-source-modal">
+    <div class="modal-head"><span>浏览分享目录</span><button class="modal-x" data-close="trSourceModal" title="关闭">×</button></div>
+    <div class="modal-body" id="trSourceBody"></div>
+    <div class="modal-foot" id="trSourceFoot"></div>
+  </div>
+</div>
+
+
+<!-- 刮削中心：连接 TMDB 状态 -->
+<div class="modal-mask" id="scTmdbConnModal">
+  <div class="modal sc-tmdb-conn-modal">
+    <div class="modal-head"><span id="scTmdbConnTitle">正在连接 TMDB</span><button class="modal-x" data-close="scTmdbConnModal" title="关闭">×</button></div>
+    <div class="modal-body" id="scTmdbConnBody"></div>
+    <div class="modal-foot" id="scTmdbConnFoot"></div>
+  </div>
+</div>
+
+<!-- 音轨合并中心 -->
+<div class="modal-mask" id="mergeModal">
+  <div class="modal merge-modal">
+    <div class="modal-head"><span>音轨合并中心</span><button class="modal-x" data-close="mergeModal" title="关闭">×</button></div>
+    <div class="modal-body" id="mergeBody"></div>
+    <div class="modal-foot" id="mergeFoot"></div>
+  </div>
+</div>
+
+<!-- 音轨合并中心：添加/编辑任务 -->
+<div class="modal-mask" id="mergeEditModal">
+  <div class="modal merge-edit-modal">
+    <div class="modal-head"><span id="mgEditTitle">添加任务</span><button class="modal-x" data-close="mergeEditModal" title="关闭">×</button></div>
+    <div class="modal-body" id="mgEditBody"></div>
+    <div class="modal-foot">
+      <button class="btn" id="mgEditCancel">取消</button>
+      <button class="btn primary" id="mgEditSave">添加任务</button>
+    </div>
+  </div>
+</div>
+
+<!-- 音轨合并中心：批量添加（按文件夹） -->
+<div class="modal-mask" id="mergeBatchModal">
+  <div class="modal merge-batch-modal">
+    <div class="modal-head"><span>批量添加（按文件夹）</span><button class="modal-x" data-close="mergeBatchModal" title="关闭">×</button></div>
+    <div class="modal-body" id="mgBatchBody"></div>
+    <div class="modal-foot">
+      <button class="btn" id="mgBatchCancel">取消</button>
+      <button class="btn primary" id="mgBatchScan">开始预检</button>
+    </div>
+  </div>
+</div>
+
+<!-- 音轨合并中心：批量预检进度与结果 -->
+<div class="modal-mask" id="mergeScanModal">
+  <div class="modal merge-scan-modal">
+    <div class="modal-head"><span>批量预检</span><button class="modal-x" data-close="mergeScanModal" title="关闭">×</button></div>
+    <div class="modal-body" id="mgScanBody"></div>
+    <div class="modal-foot" id="mgScanFoot"></div>
+  </div>
+</div>
+
+<!-- 音轨合并中心：批次音轨排序 -->
+<div class="modal-mask" id="mergeOrderModal">
+  <div class="modal merge-order-modal">
+    <div class="modal-head"><span>批次音轨排序</span><button class="modal-x" data-close="mergeOrderModal" title="关闭">×</button></div>
+    <div class="modal-body" id="mgOrderBody"></div>
+    <div class="modal-foot">
+      <button class="btn" data-close="mergeOrderModal">取消</button>
+      <button class="btn primary" id="mgOrderSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 刮削中心 -->
+<div class="modal-mask ws-floating" id="scrapeModal">
+  <div class="modal scrape-modal">
+    <div class="modal-head"><span>刮削中心</span><span class="sc-head-badge" id="scrapeHeadStatus" style="display:none"></span><button class="modal-x" data-close="scrapeModal" title="关闭">×</button></div>
+    <div class="modal-body" id="scrapeBody"></div>
+    <div class="modal-foot" id="scrapeFoot"></div>
+  </div>
+</div>
+<!-- 整理预览 -->
+<div class="modal-mask" id="scrapeRenameModal">
+  <div class="modal scrape-rename-modal">
+    <div class="modal-head"><span id="scrapeRenameTitle">整理预览</span><button class="modal-x" data-close="scrapeRenameModal" title="关闭">×</button></div>
+    <div class="modal-body" id="scrapeRenameBody"></div>
+    <div class="modal-foot" id="scrapeRenameFoot"></div>
+  </div>
+</div>
+<!-- 整理模板 -->
+<div class="modal-mask" id="scrapeTplModal">
+  <div class="modal scrape-tpl-modal">
+    <div class="modal-head"><span>重命名模板</span><button class="modal-x" data-close="scrapeTplModal" title="关闭">×</button></div>
+    <div class="modal-body" id="scrapeTplBody"></div>
+    <div class="modal-foot"><button class="btn" data-close="scrapeTplModal">取消</button><button class="btn primary" id="scrapeTplSave">保存</button></div>
+  </div>
+</div>
+
+<!-- 批量匹配 -->
+<div class="modal-mask" id="scBatchModal">
+  <div class="modal sc-batch-modal">
+    <div class="modal-head"><span>批量匹配 <span class="sc-batch-progress" id="scBatchProgress">1 / 1</span></span><button class="btn sc-batch-rescan" id="scBatchRescan" title="只重新扫描当前作品的文件夹">重新扫描</button><button class="modal-x" data-close="scBatchModal" title="关闭">×</button></div>
+    <div class="modal-body" id="scBatchBody"></div>
+    <div class="modal-foot sc-batch-foot">
+      <button class="btn" id="scBatchPrev">上一条</button>
+      <span class="sc-batch-stats" id="scBatchStats"></span>
+      <button class="btn" id="scBatchSkip">跳过</button>
+      <button class="btn primary" id="scBatchNext">下一条</button>
+    </div>
+  </div>
+</div>
+
+<!-- 分季匹配（批量匹配弹窗里点某一季打开） -->
+<div class="modal-mask" id="scSeasonModal">
+  <div class="modal sc-batch-modal sc-season-modal">
+    <div class="modal-head"><span id="scSeasonTitle">分季匹配</span><button class="modal-x" id="scSeasonX" title="关闭">×</button></div>
+    <div class="modal-body" id="scSeasonBody"></div>
+    <div class="modal-foot sc-season-foot">
+      <button class="btn danger" id="scSeasonClear">清除本季来源</button>
+      <span class="sc-grow"></span>
+      <button class="btn" id="scSeasonCancel">取消</button>
+      <button class="btn primary" id="scSeasonSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 特别篇（S00）逐集匹配 TMDB 电影 -->
+<div class="modal-mask" id="scSpecialModal">
+  <div class="modal sc-batch-modal sc-special-modal">
+    <div class="modal-head"><span id="scSpecialTitle">特别篇匹配</span><button class="modal-x" id="scSpecialX" title="关闭">×</button></div>
+    <div class="modal-body" id="scSpecialBody"></div>
+    <div class="modal-foot sc-season-foot">
+      <button class="btn" id="scSpecialBack" style="display:none">返回集列表</button>
+      <span class="sc-grow"></span>
+      <button class="btn" id="scSpecialClose">关闭</button>
+      <button class="btn primary" id="scSpecialSave" style="display:none">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 编辑刮削信息 -->
+<div class="modal-mask" id="scMetaModal">
+  <div class="modal sc-meta-modal">
+    <div class="modal-head"><span>编辑刮削信息 <span class="sc-meta-sub" id="scMetaSub"></span></span><button class="modal-x" data-close="scMetaModal" title="关闭">×</button></div>
+    <div class="modal-body" id="scMetaBody"></div>
+    <div class="modal-foot">
+      <button class="btn" id="scMetaReset">恢复 TMDB 原始信息</button>
+      <span class="sc-grow"></span>
+      <button class="btn" data-close="scMetaModal">取消</button>
+      <button class="btn primary" id="scMetaSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 如何获取正则 -->
+<div class="modal-mask" id="trRegexModal">
+  <div class="modal tr-regex-modal">
+    <div class="modal-head"><span>如何获取正则</span><button class="modal-x" data-close="trRegexModal" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="tr-hint" style="line-height:1.9">
+        不会写正则时，可以先把「浏览分享目录」里的原始文件名，以及你想要的最终文件名格式，发给豆包等 AI，让它帮你写「提取正则」和「重命名正则」。
+      </div>
+      <div class="tr-hint" style="margin-top:10px;line-height:1.9">
+        给 AI 时说明：这是用于 Python re 的整文件名匹配；提取正则第 1 组是集数、第 2 组是后缀；重命名正则用 $1 引用集数、$2 引用后缀，不要把示例数字写死。
+      </div>
+      <div class="tr-hint" style="margin-top:10px;line-height:1.9">
+        例如：原文件名 E003 2020.2160p.WEB-DL.H265.AAC.mkv，想要 吞噬星空 - S01E003.mkv，把这两个信息发给 AI 即可。
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn primary" id="trRegexCloseBtn">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 映射表 -->
+<div class="modal-mask" id="trMappingModal">
+  <div class="modal tr-mapping-modal">
+    <div class="modal-head"><span>映射表</span><button class="modal-x" data-close="trMappingModal" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="tr-hint" style="line-height:1.9">
+        映射表用于在「正则重命名」之后再按文件名做一次精确替换，适合特殊集数、跨季重新编号等正则算不出来的情况。<br>
+        格式：每行 <code>旧文件名=新文件名</code>，只写文件名，不写目录；等号两边空格会自动去掉。<br>
+        旧文件名可以写原文件名，也可以写正则重命名后的文件名，程序会优先匹配重命名后的名字。<br>
+        空行和以 <code>#</code> 开头的行会忽略；映射表为空时不做第二次重命名。
+      </div>
+      <div class="tr-hint" style="margin:10px 0 6px">示例：</div>
+      <pre class="tr-regex-prompt"># 正则重命名后的名字 → 最终名字
+S12E01.mkv=剧集名称 - S01E139.mkv
+S12E02.mkv=剧集名称 - S01E140.mkv</pre>
+      <textarea id="trMappingText" class="tr-mapping-text" placeholder="S12E01.mkv=剧集名称 - S01E139.mkv"></textarea>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="trMappingClose">关闭</button>
+      <button class="btn primary" id="trMappingSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 重命名预览 -->
+<div class="modal-mask" id="trRenamePreviewModal">
+  <div class="modal tr-rename-preview-modal">
+    <div class="modal-head"><span>重命名预览</span><button class="modal-x" data-close="trRenamePreviewModal" title="关闭">×</button></div>
+    <div class="modal-body" id="trRenamePreviewBody"></div>
+    <div class="modal-foot">
+      <button class="btn primary" id="trRenamePreviewClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 设置定时 -->
+<div class="modal-mask" id="trScheduleModal">
+  <div class="modal tr-schedule-modal">
+    <div class="modal-head"><span>设置定时</span><button class="modal-x" data-close="trScheduleModal" title="关闭">×</button></div>
+    <div class="modal-body">
+      <div class="tr-time-picker" id="trTimePicker">
+        <div class="tr-time-col" id="trHourCol"></div>
+        <div class="tr-time-colon">:</div>
+        <div class="tr-time-col" id="trMinuteCol"></div>
+      </div>
+      <div class="tr-sched-tabs">
+        <button type="button" class="tr-sched-tab" data-mode="daily">每天</button>
+        <button type="button" class="tr-sched-tab" data-mode="weekdays">周一至周五</button>
+        <button type="button" class="tr-sched-tab" data-mode="custom">自定义星期</button>
+      </div>
+      <div class="tr-sched-days" id="trSchedDays">
+        <button type="button" class="tr-sched-day" data-day="1">周一</button>
+        <button type="button" class="tr-sched-day" data-day="2">周二</button>
+        <button type="button" class="tr-sched-day" data-day="3">周三</button>
+        <button type="button" class="tr-sched-day" data-day="4">周四</button>
+        <button type="button" class="tr-sched-day" data-day="5">周五</button>
+        <button type="button" class="tr-sched-day" data-day="6">周六</button>
+        <button type="button" class="tr-sched-day" data-day="7">周日</button>
+      </div>
+      <div class="tr-hint" id="trScheduleErr" style="color:#cf1322;margin-top:10px"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="trScheduleCancel">取消</button>
+      <button class="btn primary" id="trScheduleSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 夸克签到（卡片按钮打开的原始弹窗） -->
+<div class="modal-mask" id="signModal">
+  <div class="modal sign-modal">
+    <div class="modal-head">
+      <span data-sign="signTitle">夸克签到</span>
+      <span data-sign="signSummary" class="sign-summary"></span>
+      <button class="modal-x" data-close="signModal" title="关闭">×</button>
+    </div>
+    <div class="modal-body sign-body">
+      <div class="sign-side">
+        <input data-sign="signSearch" class="sign-search" type="text" placeholder="搜索账号…">
+        <div class="sign-filters">
+          <button class="sign-filter active" data-filter="all">全部</button>
+          <button class="sign-filter" data-filter="pending">待签</button>
+          <button class="sign-filter" data-filter="error">异常</button>
+        </div>
+        <div class="sign-acc-list" data-sign="signAccList"></div>
+      </div>
+      <div class="sign-detail" data-sign="signDetail"></div>
+    </div>
+    <div class="modal-foot sign-foot">
+      <button class="btn" data-sign="signAddBtn">+ 添加账号</button>
+      <button class="btn primary" data-sign="signFootClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+
+<!-- 手机版切换 -->
+<button id="uiModeSwitch" class="ui-mode-switch" data-mode="mobile" data-tip="切换手机版 / 电脑版布局">电脑版</button>
+
+
+
+<script src="static/js/ui.js?v=20261126b2"></script>
+<script src="static/js/input_history.js?v=20261212a1"></script>
+<script src="static/js/taskpanel.js?v=20261220s1"></script>
+<script src="static/js/transfer.js?v=20261217a4"></script>
+<script src="static/js/home.js?v=20261213c4"></script>
+<script src="static/js/authdirs.js?v=20261215a1"></script>
+<script src="static/js/loginsettings.js?v=20261215a1"></script>
+<script src="static/js/update.js?v=20261220a1"></script>
+<script src="static/js/scrape.js?v=20261217a1"></script>
+<script src="static/js/merge.js?v=20261203a32"></script>
+<script src="static/js/blockdrag.js?v=20261213a1"></script>
+<script src="static/js/nasmount.js?v=20261128a1"></script>
+<script src="static/js/catalog.js?v=20261126b9"></script>
+<script src="static/js/search.js?v=20261217a1"></script>
+<script src="static/js/modal-drag.js?v=20261130a1"></script>
+<script src="static/js/ui-switch.js?v=20261126a5"></script>
+</body>
+</html>

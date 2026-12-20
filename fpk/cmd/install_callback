@@ -1,0 +1,125 @@
+#!/bin/bash
+
+### 安装后执行：初始化数据目录，写入应用显示名称、登录账号密码和服务端口。
+### 已存在 app_title.json 时保留旧名称（重装/升级不覆盖）。
+
+set -u
+
+APPNAME="xiaobu-wangpan"
+PKGVAR="${TRIM_PKGVAR:-/vol1/@appdata/${APPNAME}}"
+APPDEST="${TRIM_APPDEST:-/vol1/@appcenter/${APPNAME}}"
+APP_USER="${TRIM_USERNAME:-${APPNAME}}"
+PY="${APPDEST}/bin/python-runtime/bin/python3"
+[ -x "${PY}" ] || PY="$(command -v python3 2>/dev/null || echo python3)"
+
+# root 模式：先做唯一需要特权的准备（安装受控 root 助手），
+# 其余数据目录/配置文件全部降权到应用包用户写入，避免产生 root 属主文件。
+if [ "$(id -u)" = "0" ]; then
+    mkdir -p "${PKGVAR}/logs" "${PKGVAR}/pycache"
+    SYSINST="${APPDEST}/app/system/install-system.sh"
+    if [ -x "${SYSINST}" ]; then
+        bash "${SYSINST}" >> "${PKGVAR}/logs/system_install.log" 2>&1 || true
+    fi
+    if ! id "${APP_USER}" >/dev/null 2>&1; then
+        echo "安装失败：应用用户 ${APP_USER} 不存在" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    if [ -n "${TRIM_UID:-}" ] && [ -n "${TRIM_GID:-}" ]; then
+        chown -R "${TRIM_UID}:${TRIM_GID}" "${PKGVAR}" 2>/dev/null || true
+    else
+        chown -R "${APP_USER}:${APP_USER}" "${PKGVAR}" 2>/dev/null || true
+    fi
+    if command -v setfacl >/dev/null 2>&1 && [ -d "${APPDEST}" ]; then
+        setfacl -m "u:${APP_USER}:rwx,m::rwx" "${APPDEST}" 2>/dev/null || true
+    fi
+    exec runuser -u "${APP_USER}" -- "$0" "$@"
+fi
+
+mkdir -p "${PKGVAR}/logs" "${PKGVAR}/pycache"
+
+TITLEFILE="${PKGVAR}/app_title.json"
+TITLE=""
+# 安装向导填了名称时以本次为准（重装也覆盖旧名称）；
+# 只有静默安装没有向导值时才沿用旧文件
+if [ -n "${wizard_app_title:-}" ]; then
+    TITLE="${wizard_app_title}"
+elif [ -f "${TITLEFILE}" ] && [ -s "${TITLEFILE}" ]; then
+    TITLE="$("${PY}" -c 'import json,sys;print(json.load(open(sys.argv[1],encoding="utf-8")).get("title",""))' "${TITLEFILE}" 2>/dev/null || true)"
+fi
+
+TITLE="$(printf '%s' "${TITLE}" | tr -d '\r\n')"
+TITLE="$(printf '%s' "${TITLE}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+[ -z "${TITLE}" ] && TITLE="小布网盘"
+"${PY}" - "${TITLEFILE}" "${TITLE}" <<'PY'
+import json, sys
+path, title = sys.argv[1], sys.argv[2].strip()
+title = "".join(ch for ch in title if ch not in '"\\<>' and ch not in "\r\n")[:20] or "小布网盘"
+with open(path, "w", encoding="utf-8") as f:
+    json.dump({"title": title}, f, ensure_ascii=False)
+PY
+
+# 服务端口：安装向导必填，校验后保存一份给运行脚本兜底（运行时优先用 TRIM_SERVICE_PORT）
+APP_PORT="${wizard_app_port:-}"
+case "${APP_PORT}" in
+    ''|*[!0-9]*)
+        echo "安装失败：服务端口必须是 1 到 65535 之间的数字" >&2
+        exit 1
+        ;;
+esac
+APP_PORT=$((10#${APP_PORT}))
+if [ "${APP_PORT}" -lt 1 ] || [ "${APP_PORT}" -gt 65535 ]; then
+    echo "安装失败：服务端口必须是 1 到 65535 之间的数字" >&2
+    exit 1
+fi
+printf '%s' "${APP_PORT}" > "${PKGVAR}/app_port"
+chmod 644 "${PKGVAR}/app_port" 2>/dev/null || true
+
+# 登录账号密码：安装向导填写，默认均为 666；写入 login.json（PBKDF2 哈希，不存明文）
+LOGIN_USER="${wizard_login_user:-666}"
+LOGIN_PASS="${wizard_login_pass:-666}"
+LOGIN_USER="$(printf '%s' "${LOGIN_USER}" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+if [ -z "${LOGIN_USER}" ] || [ -z "${LOGIN_PASS}" ]; then
+    echo "安装失败：必须设置登录账号和登录密码" >&2
+    exit 1
+fi
+"${PY}" - "${PKGVAR}" "${LOGIN_USER}" "${LOGIN_PASS}" <<'PY'
+import hashlib, json, os, secrets, sys, time
+pkgvar, name, password = sys.argv[1], sys.argv[2], sys.argv[3]
+if not name or len(password) < 3:
+    raise SystemExit("安装失败：账号不能为空，密码至少 3 位")
+salt = secrets.token_hex(16)
+data = {
+    "username": name,
+    "salt": salt,
+    "hash": hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt), 200000
+    ).hex(),
+    "iterations": 200000,
+    "updated_at": int(time.time()),
+}
+os.makedirs(pkgvar, exist_ok=True)
+path = os.path.join(pkgvar, "login.json")
+tmp = path + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(data, f, ensure_ascii=False)
+os.chmod(tmp, 0o600)
+os.replace(tmp, path)
+PY
+
+# 把名称同步到桌面入口（target/ui/config），升级时也会重建
+if [ -f "${APPDEST}/ui/config" ] && [ -n "${TITLE}" ]; then
+    "${PY}" - "${APPDEST}/ui/config" "${TITLE}" <<'PY'
+import json, sys
+path, title = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8") as f:
+    data = json.load(f)
+for entry in (data.get(".url") or {}).values():
+    entry["title"] = title
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(data, f, ensure_ascii=False, indent=2)
+PY
+fi
+
+chmod 700 "${PKGVAR}" 2>/dev/null || true
+
+exit 0

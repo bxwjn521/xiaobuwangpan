@@ -1,0 +1,37 @@
+#!/bin/bash
+
+### 卸载清理后执行：删除模式下兜底清理 @appmeta。
+
+set -u
+
+# config/privilege 为 root 模式；卸载时无条件清理 root 助手（与是否保留数据无关），
+# 其余清理降权到应用包用户执行。
+if [ "$(id -u)" = "0" ]; then
+    rm -f /usr/local/sbin/xiaobu-progress /usr/local/sbin/xiaobu-acl-sync \
+          /etc/sudoers.d/xiaobu-wangpan-progress
+    APP_USER="${TRIM_USERNAME:-xiaobu-wangpan}"
+    if id "${APP_USER}" >/dev/null 2>&1; then
+        exec runuser -u "${APP_USER}" -- "$0" "$@"
+    fi
+    exit 0
+fi
+
+APPNAME="xiaobu-wangpan"
+
+if [ "${wizard_keep_data:-true}" = "true" ]; then
+    exit 0
+fi
+
+for vol in /vol[0-9]*; do
+    d="${vol}/@appmeta/${APPNAME}"
+    [ -e "${d}" ] || continue
+    real="$(realpath -m "${d}" 2>/dev/null)" || continue
+    [ "$(basename "${real}")" = "${APPNAME}" ] || continue
+    case "${real}" in
+        /vol[0-9]*/@appmeta/*)
+            rm -rf -- "${real}"
+            ;;
+    esac
+done
+
+exit 0

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文件管理器 · 网盘项目</title>
+<link rel="stylesheet" href="/static/css/app.css?v=20261105c0">
+<style>
+body{background:#fff}
+.wrap{position:relative;min-height:100vh}
+.crumbs{display:flex;align-items:center;gap:4px;overflow-x:auto;white-space:nowrap;flex:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner" id="banner">
+    <span id="bannerText">未登录</span>
+    <button class="btn" id="bannerLogin">去登录</button>
+  </div>
+
+  <div class="toolbar">
+    <button class="icon-btn" id="btnUp" title="向上一级">↑</button>
+    <button class="icon-btn" id="btnRefresh" title="刷新（重建会话缓存）">⟳</button>
+    <div class="path-bar crumbs" id="pathBar"></div>
+    <button class="icon-btn" id="btnViewToggle" title="切换视图">▦</button>
+  </div>
+
+  <div class="filelist" id="fileList"></div>
+  <div class="loading-mask" id="loading"><span class="spin"></span>加载中…</div>
+
+  <button class="fab-home fab-settings" id="btnSettings" title="设置">⚙</button>
+  <button class="fab-home fab-tasks" id="btnTasks" title="下载任务"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M6 9.5l6 6 6-6"/><path d="M5 20h14"/></svg></button>
+  <button class="fab-home" id="btnHome" title="返回主页">🏠</button>
+</div>
+
+<div class="modal-mask" id="confirmActionModal">
+  <div class="modal">
+    <div class="modal-head"><span id="confirmActionTitle">确认操作</span><button class="modal-x" data-close="confirmActionModal" title="关闭">×</button></div>
+    <div class="modal-body" id="confirmActionMsg"></div>
+    <div class="modal-foot">
+      <div id="confirmActionExtra" style="display:none;gap:10px;margin-right:auto"></div>
+      <button class="btn primary" id="confirmActionOkBtn">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- 教程二级弹窗 -->
+<!-- 二级确认弹窗（独立容器，浮在一级弹窗之上） -->
+<div class="modal-mask modal-mask-sub" id="subConfirmModal">
+  <div class="modal modal-sub">
+    <div class="modal-head"><span id="subConfirmTitle">确认操作</span><button class="modal-x" data-close="subConfirmModal" title="关闭">×</button></div>
+    <div class="modal-body" id="subConfirmMsg"></div>
+    <div class="modal-foot">
+      <div id="subConfirmExtra" style="display:none;gap:10px;margin-right:auto"></div>
+      <button class="btn primary" id="subConfirmOkBtn">确认</button>
+      <button class="btn" id="subConfirmCancelBtn">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="tutModal" style="z-index:1200">
+  <div class="modal">
+    <div class="modal-head"><span id="tutTitle">如何获取夸克 Cookie</span><button class="modal-x" data-close="tutModal" title="关闭">×</button></div>
+    <div class="modal-body" id="tutBody"></div>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="/static/js/ui.js?v=20261105d"></script>
+<script src="/static/js/taskpanel.js?v=20261105e8"></script>
+<script src="/static/js/features.js?v=20261105d1"></script>
+<script src="/static/js/files.js?v=20261105e1"></script>
+</body>
+</html>

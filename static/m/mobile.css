@@ -1,0 +1,44 @@
+/* ============================================================
+   手机版：注入到 2560 宽的桌面页面 iframe 内
+   只处理触屏交互，不改任何布局尺寸
+   ============================================================ */
+
+html.mobile-page{
+  -webkit-text-size-adjust:100%;
+  -moz-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
+
+.mobile-body{
+  -webkit-user-select:none;-moz-user-select:none;user-select:none;
+  -webkit-touch-callout:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.mobile-body input,
+.mobile-body textarea,
+.mobile-body [contenteditable="true"]{
+  -webkit-user-select:text;-moz-user-select:text;user-select:text;
+}
+.mobile-body .filelist .row,
+.mobile-body .icon-btn,
+.mobile-body .btn,
+.mobile-body .ws-nav-item,
+.mobile-body .ctx-item,
+.mobile-body .sign-filter,
+.mobile-body .sign-acc{
+  touch-action:manipulation;
+}
+.mobile-body .modal .filelist{overscroll-behavior:contain}
+
+/* 标题栏可拖动：阻止触摸时页面滚动 */
+.mobile-body .modal-head{
+  touch-action:none;
+  -webkit-user-select:none;-moz-user-select:none;user-select:none;
+}
+
+/* 触屏框选矩形 */
+.touch-marquee-box{
+  position:fixed;z-index:99999;pointer-events:none;
+  border:1px solid #2f6bff;border-radius:2px;
+  background:rgba(47,107,255,.12);
+}

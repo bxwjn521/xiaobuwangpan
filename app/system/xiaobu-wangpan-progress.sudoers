@@ -1,0 +1,2 @@
+# 允许小布网盘以 root 恢复飞牛影视播放进度（仅此一个脚本，无参数）
+xiaobu-wangpan ALL=(root) NOPASSWD: /usr/local/sbin/xiaobu-progress

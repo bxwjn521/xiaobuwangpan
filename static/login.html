@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登录 · 小布网盘</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(1200px 600px at 50% 0%,#123 0%,#0b0f14 55%,#07090c 100%);
+    font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#e6edf3}
+  .card{width:min(360px,92vw);padding:32px 28px;border-radius:16px;
+    background:rgba(20,28,38,.86);border:1px solid rgba(255,255,255,.08);
+    box-shadow:0 24px 60px rgba(0,0,0,.45)}
+  .logo{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+  .logo i{width:34px;height:34px;border-radius:10px;display:block;
+    background:linear-gradient(135deg,#2ea8ff,#7b5cff)}
+  .logo b{font-size:17px;letter-spacing:.5px}
+  h1{margin:0 0 18px;font-size:15px;font-weight:500;color:#9fb0c3}
+  label{display:block;font-size:13px;color:#9fb0c3;margin:14px 0 6px}
+  input{width:100%;height:42px;padding:0 12px;border-radius:10px;
+    border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);
+    color:#e6edf3;font-size:14px;outline:none}
+  input:focus{border-color:#2ea8ff;box-shadow:0 0 0 3px rgba(46,168,255,.15)}
+  button{width:100%;height:44px;margin-top:22px;border:0;border-radius:10px;
+    background:linear-gradient(135deg,#2ea8ff,#5b7cff);color:#fff;font-size:15px;
+    font-weight:600;cursor:pointer}
+  button:disabled{opacity:.6;cursor:default}
+  .err{min-height:20px;margin-top:14px;font-size:13px;color:#ff7b72}
+  .tip{margin-top:18px;font-size:12px;color:#5f7183;line-height:1.6}
+</style>
+</head>
+<body>
+<form class="card" id="loginForm" autocomplete="on">
+  <div class="logo"><i></i><b>小布网盘</b></div>
+  <h1>请输入账号密码登录</h1>
+  <label for="username">账号</label>
+  <input id="username" name="username" autocomplete="username" required>
+  <label for="password">密码</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="submit" id="submitBtn">登录</button>
+  <div class="err" id="err"></div>
+  <div class="tip">默认账号密码均为 666（可在应用内「登录设置」修改）；忘记密码需在服务器上删除 data/login.json 后重启重置。</div>
+</form>
+<script>
+(function () {
+  var form = document.getElementById('loginForm');
+  var err = document.getElementById('err');
+  var btn = document.getElementById('submitBtn');
+  var params = new URLSearchParams(location.search);
+  var next = params.get('next') || './';
+  if (next.charAt(0) !== '/' || next.charAt(1) === '/') next = './';
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    err.textContent = '';
+    btn.disabled = true;
+    fetch('api/auth/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        username: document.getElementById('username').value.trim(),
+        password: document.getElementById('password').value
+      })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok || !d.ok) {
+          var msg = (d.detail && d.detail.message) || d.message || '账号或密码错误';
+          throw new Error(msg);
+        }
+        location.replace(next);
+      });
+    }).catch(function (ex) {
+      err.textContent = ex.message || '登录失败，请稍后重试';
+      btn.disabled = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>

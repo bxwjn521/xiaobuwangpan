@@ -1,0 +1,40 @@
+#!/bin/bash
+
+### 应用设置变更后执行：保存端口并重启服务，让新配置生效。
+
+set -u
+
+# config/privilege 为 root 模式；配置回调不需要特权，统一降权到应用包用户。
+if [ "$(id -u)" = "0" ]; then
+    APP_USER="${TRIM_USERNAME:-xiaobu-wangpan}"
+    if ! id "${APP_USER}" >/dev/null 2>&1; then
+        echo "配置失败：应用用户 ${APP_USER} 不存在" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    exec runuser -u "${APP_USER}" -- "$0" "$@"
+fi
+
+PKGVAR="${TRIM_PKGVAR:-/vol1/@appdata/xiaobu-wangpan}"
+
+APP_PORT="${wizard_app_port:-}"
+case "${APP_PORT}" in
+    ''|*[!0-9]*)
+        echo "端口必须是 1 到 65535 之间的数字" >> "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+        ;;
+esac
+APP_PORT=$((10#${APP_PORT}))
+if [ "${APP_PORT}" -lt 1 ] || [ "${APP_PORT}" -gt 65535 ]; then
+    echo "端口必须是 1 到 65535 之间的数字" >> "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+fi
+printf '%s' "${APP_PORT}" > "${PKGVAR}/app_port"
+chmod 644 "${PKGVAR}/app_port" 2>/dev/null || true
+
+CMD_MAIN="/var/apps/${TRIM_APPNAME:-xiaobu-wangpan}/cmd/main"
+if [ -x "${CMD_MAIN}" ]; then
+    TRIM_SERVICE_PORT="${APP_PORT}" "${CMD_MAIN}" stop >> "${PKGVAR}/logs/service.log" 2>&1
+    TRIM_SERVICE_PORT="${APP_PORT}" "${CMD_MAIN}" start >> "${PKGVAR}/logs/service.log" 2>&1
+fi
+
+exit 0

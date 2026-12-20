@@ -1,0 +1,214 @@
+/* 资源搜索面板 · 深色玻璃风（与首页一致） */
+body.search-open{overflow:hidden}
+
+.search-overlay{
+  position:fixed;inset:0;z-index:3200;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:transparent;
+  opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s,visibility .2s;
+}
+.search-overlay.active{opacity:1;visibility:visible;pointer-events:none}
+
+.search-shell{
+  width:min(1120px,96vw);height:min(88vh,920px);display:flex;flex-direction:column;
+  border-radius:22px;overflow:hidden;color:#dfe7f5;
+  background:linear-gradient(160deg,#121a2a,#080d18);
+  border:1px solid rgba(126,200,255,.22);
+  box-shadow:0 26px 80px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.06);
+  pointer-events:auto;
+}
+
+.search-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px 12px}
+.search-title{font-size:20px;font-weight:600;letter-spacing:.6px;
+  background:linear-gradient(90deg,#7ec8ff,#b9a6ff 60%,#7cf5c8);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.search-sub{margin-left:12px;font-size:12px;font-weight:400;letter-spacing:0;
+  color:#6b7b95;-webkit-text-fill-color:#6b7b95}
+.search-head-actions{display:flex;align-items:center;gap:8px}
+.search-chip{border:1px solid rgba(126,200,255,.25);background:rgba(255,255,255,.04);color:#b9c8de;
+  padding:6px 14px;border-radius:999px;font-size:12.5px;cursor:pointer;transition:.15s}
+.search-chip:hover{border-color:rgba(126,200,255,.6);color:#fff;background:rgba(126,200,255,.1)}
+.search-close{width:34px;height:34px;border-radius:10px;border:1px solid rgba(255,255,255,.14);
+  background:rgba(255,255,255,.04);color:#9fb0c8;font-size:22px;line-height:1;cursor:pointer;transition:.15s}
+.search-close:hover{background:#ff4d4f;border-color:#ff4d4f;color:#fff}
+
+.search-bar{display:flex;gap:10px;padding:6px 22px 14px;position:relative}
+.search-input-wrap{flex:1;min-width:0;position:relative;display:flex}
+#searchInput{flex:1;min-width:0;height:46px;padding:0 42px 0 16px;border-radius:12px;outline:none;
+  background:rgba(255,255,255,.055);border:1px solid rgba(126,200,255,.22);
+  color:#eaf2ff;font-size:15px;transition:.18s}
+#searchInput::placeholder{color:#5f6f88}
+#searchInput:focus{border-color:rgba(126,200,255,.65);background:rgba(126,200,255,.08);
+  box-shadow:0 0 0 3px rgba(24,144,255,.15)}
+.search-clear{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:26px;height:26px;
+  padding:0;border:0;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  font-size:18px;line-height:1;color:#9fb0c8;background:rgba(255,255,255,.10);transition:.15s}
+.search-clear:hover{background:rgba(255,255,255,.22);color:#fff}
+.search-go{height:46px;padding:0 26px;border-radius:12px;border:0;cursor:pointer;font-size:15px;font-weight:600;
+  color:#07121f;background:linear-gradient(135deg,#7ec8ff,#7cf5c8);transition:.15s}
+.search-go:hover{filter:brightness(1.08)}
+.search-go:disabled{opacity:.5;cursor:not-allowed}
+
+.search-toolbar{display:flex;align-items:center;gap:12px;padding:0 22px 10px;border-bottom:1px solid rgba(255,255,255,.07)}
+.search-tabs{flex:1;display:flex;gap:8px;flex-wrap:wrap;padding-bottom:10px}
+.search-tab{border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);color:#9fb0c8;
+  padding:6px 13px;border-radius:999px;font-size:12.5px;cursor:pointer;transition:.15s;white-space:nowrap}
+.search-tab i{font-style:normal;margin-left:6px;opacity:.65;font-size:11.5px}
+.search-tab:hover{color:#dfe7f5;border-color:rgba(126,200,255,.45)}
+.search-tab.active{background:linear-gradient(135deg,rgba(126,200,255,.9),rgba(124,245,200,.85));
+  border-color:transparent;color:#07121f;font-weight:600}
+.search-tab.active i{opacity:.75}
+.search-refresh{flex:none;margin-bottom:10px;border:1px solid rgba(255,255,255,.12);background:transparent;
+  color:#7f8fa8;padding:5px 12px;border-radius:9px;font-size:12px;cursor:pointer}
+.search-refresh:hover{color:#ffd591;border-color:rgba(250,173,20,.5)}
+
+.search-meta{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:10px 24px;font-size:12px;color:#7f8fa8}
+.search-meta b{color:#bfe0ff;font-weight:600}
+.sm-loading{color:#9fb0c8}
+.sm-err{color:#ff8a8a}
+.sm-warn{color:#ffc069;cursor:help;border-bottom:1px dashed rgba(255,192,105,.5)}
+.sm-check-all{margin-left:auto;border:1px solid rgba(126,200,255,.3);background:rgba(126,200,255,.08);
+  color:#9fd4ff;padding:5px 12px;border-radius:8px;font-size:12px;cursor:pointer}
+.sm-check-all:hover{background:rgba(126,200,255,.16);color:#fff}
+
+.search-results{flex:1;overflow:auto;padding:0 22px 22px;display:flex;flex-direction:column;gap:10px;
+  scrollbar-width:thin;scrollbar-color:rgba(126,200,255,.3) transparent}
+.search-results::-webkit-scrollbar{width:8px}
+.search-results::-webkit-scrollbar-thumb{background:rgba(126,200,255,.28);border-radius:8px}
+
+.sr-item{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;
+  padding:13px 16px;border-radius:14px;background:rgba(255,255,255,.035);
+  border:1px solid rgba(255,255,255,.07);transition:.16s}
+.sr-item:hover{background:rgba(126,200,255,.07);border-color:rgba(126,200,255,.3)}
+.sr-main{min-width:0;flex:1}
+.sr-title{font-size:14px;line-height:1.55;color:#e7eefb;word-break:break-word}
+.sr-sub{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:7px;font-size:11.5px;color:#7f8fa8}
+.sr-badge{color:var(--c);border:1px solid var(--c);
+  background:rgba(255,255,255,.05);padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600}
+.sr-source{color:#8899b3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.sr-date{color:#5f6f88}
+.sr-pwd{color:#ffd591;background:rgba(250,173,20,.1);border:1px solid rgba(250,173,20,.28);
+  padding:1px 8px;border-radius:999px;font-size:11px}
+.sr-check{display:none;padding:1px 8px;border-radius:999px;font-size:11px;border:1px solid transparent}
+.sr-check.valid{display:inline-block;color:#95f0b4;background:rgba(82,196,26,.12);border-color:rgba(82,196,26,.4)}
+.sr-check.invalid{display:inline-block;color:#ff9c9c;background:rgba(255,77,79,.12);border-color:rgba(255,77,79,.4)}
+.sr-check.unknown{display:inline-block;color:#a9b6c9;background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.15)}
+.sr-url{margin-top:7px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;
+  color:#5c7699;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sr-acts{flex:none;display:flex;gap:5px;flex-wrap:nowrap;justify-content:flex-end}
+.sr-acts button{border:1px solid rgba(126,200,255,.22);background:rgba(255,255,255,.03);color:#a9c3e0;
+  padding:4px 8px;border-radius:8px;font-size:11.5px;cursor:pointer;transition:.15s;white-space:nowrap}
+.sr-acts button:hover{border-color:rgba(126,200,255,.6);color:#fff;background:rgba(126,200,255,.12)}
+
+.sr-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:12px;padding:60px 20px;color:#7f8fa8;text-align:center;font-size:14px}
+.sr-state-err{color:#ff9c9c}
+.sr-empty-ico{font-size:38px;opacity:.8}
+.sr-hint{font-size:12px;color:#5f6f88;max-width:420px;line-height:1.7}
+.sr-spinner{width:34px;height:34px;border-radius:50%;border:3px solid rgba(126,200,255,.18);
+  border-top-color:#7ec8ff;animation:sr-spin .8s linear infinite}
+@keyframes sr-spin{to{transform:rotate(360deg)}}
+
+/* 本地结果已显示、盘搜仍在加载时，列表底部的提示行 */
+.sr-pending{display:flex;align-items:center;justify-content:center;gap:9px;padding:14px 16px;
+  border:1px dashed rgba(126,200,255,.25);border-radius:14px;color:#9fb0c8;font-size:13px;
+  background:rgba(126,200,255,.04)}
+.sr-pending-spin{width:14px;height:14px;border-radius:50%;border:2px solid rgba(126,200,255,.2);
+  border-top-color:#7ec8ff;animation:sr-spin .8s linear infinite}
+.sm-pansou-pending{color:#9fd4ff}
+
+/* PanSou 地址 / 教程弹窗（复用项目 .modal 规范） */
+.search-modal-mask{z-index:4600}
+.search-modal{width:760px;max-width:94vw}
+.search-modal .modal-body{max-height:64vh;overflow:auto}
+.search-modal-tip{font-size:12.5px;color:var(--text2);line-height:1.7;margin-bottom:10px}
+.search-textarea{width:100%;height:220px;padding:10px 12px;border:1px solid var(--border);
+  border-radius:8px;font-size:12.5px;line-height:1.6;resize:vertical;outline:none;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text);background:#fff}
+.search-textarea:focus{border-color:var(--primary)}
+.search-modal-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.search-modal-label{font-size:13px;color:var(--text2)}
+.search-modal-note{font-size:12px;color:var(--text2)}
+.search-number{width:110px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;
+  font-size:14px;outline:none}
+.search-number:focus{border-color:var(--primary)}
+
+/* 首页卡片 */
+.block-emoji{font-size:26px;line-height:1}
+.block-status.st-search{color:#7ec8ff;background:rgba(126,200,255,.12)}
+.block-status.st-search .dot{background:#7ec8ff;box-shadow:0 0 8px #7ec8ff}
+
+@media (max-width:720px){
+  .search-overlay{padding:0}
+  .search-shell{width:100vw;height:100vh;border-radius:0;border:0}
+  .search-head{padding:16px 16px 10px}
+  .search-title{font-size:17px}
+  .search-sub{display:none}
+  .search-bar{padding:4px 16px 12px}
+  .search-toolbar{padding:0 16px 8px}
+  .search-meta{padding:8px 16px;gap:10px}
+  .search-results{padding:0 14px 18px}
+  .sr-item{flex-direction:column;gap:10px}
+  .sr-acts{max-width:none;width:100%;justify-content:flex-start}
+  .sr-acts button{flex:1;min-height:36px}
+  .sr-source{max-width:140px}
+  .sm-check-all{margin-left:0}
+}
+
+/* ---------- PanSou 地址 / 部署教程弹窗 ---------- */
+.search-tutorial{max-width:760px}
+.search-tutorial .modal-body{max-height:70vh;overflow:auto;line-height:1.7;font-size:13.5px}
+.stp{margin:10px 0}
+.stp b{color:#000}
+.stp code{background:#f4f6fa;border:1px solid #e3e8f0;border-radius:4px;padding:1px 6px;font-size:12.5px}
+.stp-code{position:relative;margin:10px 0}
+.stp-code pre{margin:0;background:#0f1626;color:#d7e2f4;border-radius:8px;padding:14px 16px;overflow:auto;font-size:12.5px;line-height:1.6}
+.stp-code .btn{position:absolute;right:8px;top:8px}
+
+/* ---------- 搜索历史下拉 ---------- */
+.search-history{position:absolute;left:22px;right:22px;top:100%;margin-top:-6px;z-index:4610;
+  background:#0f1728;border:1px solid rgba(120,160,220,.22);border-radius:10px;
+  box-shadow:0 10px 30px rgba(0,0,0,.45);display:none;flex-direction:column;
+  max-height:600px;overflow:hidden}
+.search-history.active{display:flex}
+.sh-list{overflow-y:auto;max-height:540px}
+.sh-item{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 12px;color:#dfe7f5;font-size:13px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)}
+.sh-item:hover{background:rgba(47,107,255,.14)}
+.sh-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.sh-del{background:none;border:0;color:#8a97ab;font-size:16px;line-height:1;cursor:pointer;padding:0 4px}
+.sh-del:hover{color:#ff6b6b}
+.sh-foot{padding:8px;text-align:center;flex:none;border-top:1px solid rgba(255,255,255,.06)}
+.sh-foot button{background:none;border:0;color:#8a97ab;font-size:12px;cursor:pointer}
+.sh-foot button:hover{color:#2f6bff}
+.sh-empty{padding:16px 12px;text-align:center;color:#8a97ab;font-size:12.5px}
+
+/* ---------- 一键转存：选择任务类型 ---------- */
+#spKindModal{z-index:4600}
+.sr-kind-modal{width:520px;max-width:92vw}
+.sr-kind-tip{font-size:13px;color:var(--text2);margin-bottom:12px}
+.sr-kind-list{display:flex;flex-direction:column;gap:10px}
+.sr-kind-card{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;
+  padding:13px 16px;border:1px solid var(--border);border-radius:10px;background:#fff;
+  cursor:pointer;font-family:inherit;transition:.15s}
+.sr-kind-card b{font-size:14.5px;color:var(--text)}
+.sr-kind-card span{font-size:12.5px;color:var(--text2);line-height:1.6}
+.sr-kind-card:hover{border-color:var(--primary);background:#f0f8ff}
+.sr-kind-card:hover b{color:var(--primary)}
+
+/* 资源站：来源标签与设置状态 */
+.sr-relay{font-size:10.5px;color:#ad4e00;background:#fff7e6;border:1px solid #ffd591;border-radius:4px;padding:0 5px;white-space:nowrap}
+.sr-dyyj{color:#0958d9;background:#e6f4ff;border-color:#91caff}
+.sr-panres{color:#135200;background:#f6ffed;border-color:#b7eb8f}
+.sr-panzi{color:#531dab;background:#f9f0ff;border-color:#d3adf7}
+.sr-relay-status{font-size:12px;color:#8a93a5;margin-top:8px;line-height:1.8;word-break:break-all}
+.sr-relay-err{color:#cf1322;margin-top:2px}
+
+/* Chrome 自动填充会强制白底，这里覆盖回深色 */
+#searchInput:-webkit-autofill,
+#searchInput:-webkit-autofill:hover,
+#searchInput:-webkit-autofill:focus{
+  -webkit-box-shadow:0 0 0 1000px #131d2c inset;
+  -webkit-text-fill-color:#eaf2ff;
+  caret-color:#eaf2ff;
+  transition:background-color 99999s ease-out 0s;
+}

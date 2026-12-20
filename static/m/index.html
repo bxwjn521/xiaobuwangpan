@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="mobile-page">
+<head>
+<script>/* 全局屏蔽浏览器原生右键菜单（复制/粘贴/检查元素等）；应用自己的右键菜单仍然正常弹出。
+   输入框（input / textarea / 可编辑区域）单独放开，保留浏览器的右键粘贴。 */
+document.addEventListener('contextmenu', function (ev) {
+  var t = ev.target;
+  if (t && t.closest && t.closest('input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]')) return;
+  if (ev.cancelable) ev.preventDefault();
+}, true);</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>小布网盘</title>
+<link rel="icon" href="static/img/favicon.ico?v=3" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="static/img/logo-192.png?v=3">
+<link rel="apple-touch-icon" sizes="180x180" href="static/img/apple-touch-icon.png?v=3">
+<link rel="stylesheet" href="static/css/ui-switch.css?v=20261119a1">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0a0e17}
+  #rot{position:fixed;top:0;left:0;transform-origin:top left}
+  #scaleDiv{position:relative;transform-origin:top left}
+  #appFrame{display:block;border:0;background:#0a0e17}
+</style>
+</head>
+<body class="mobile-body">
+<!-- 手机版外壳：里面放一个 2560 宽的桌面页面，整体缩放后铺满手机 -->
+<div id="rot"><div id="scaleDiv"><iframe id="appFrame" src="./?embed=1" title="小布网盘"></iframe></div><button id="uiModeSwitch" class="ui-mode-switch" data-mode="desktop" title="当前：手机版，点击切换到电脑版">手机版</button></div>
+
+<script src="static/js/ui-switch.js?v=20261126a5"></script>
+<script src="static/js/mobile-shell.js?v=20261126a12"></script>
+</body>
+</html>

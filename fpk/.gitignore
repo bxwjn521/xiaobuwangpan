@@ -1,0 +1,7 @@
+/app/app/
+/app/static/
+/app/venv/
+*.fpk
+ICON.PNG
+ICON_256.PNG
+/app/bin/

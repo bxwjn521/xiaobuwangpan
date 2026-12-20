@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""xiaobu-wangpan 专用：恢复飞牛影视播放进度（item_user_play）。
+
+只允许应用账号通过 sudo 无参数调用；JSON 从 stdin 读入。
+不接受 SQL 文本，所有写入均参数化，并逐条校验条目/用户/媒体流存在。
+
+安装位置：/usr/local/sbin/xiaobu-progress（root:root 755）
+由 app/system/install-system.sh 安装，sudoers 白名单见同目录模板。
+"""
+import json
+import re
+import sqlite3
+import sys
+import time
+
+DB = "/usr/local/apps/@appdata/trim.media/database/trimmedia.db"
+MAX_ROWS = 500
+MAX_TS = 864000  # 10 天，单位秒
+GUID_RE = re.compile(r"^[0-9a-fA-F]{32}$")
+
+
+def fail(msg, code=2):
+    print(json.dumps({"ok": False, "error": msg}, ensure_ascii=False))
+    sys.exit(code)
+
+
+def as_int(v, name, lo, hi):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        fail("bad %s" % name)
+    if n < lo or n > hi:
+        fail("bad %s range" % name)
+    return n
+
+
+def as_guid(v):
+    s = str(v or "").strip()
+    return s if GUID_RE.match(s) else ""
+
+
+def as_stream_guid(v):
+    """流 guid：只校验格式。
+
+    条目重建后 media_stream 的 guid 会变，旧记录里的 video/audio guid
+    已经查不到；但飞牛播放器会忽略无效值并回退默认流，保留它反而能
+    让同一次重建前后的续播行为保持一致。
+    """
+    return as_guid(v)
+
+
+def main():
+    raw = sys.stdin.read(1024 * 1024)
+    try:
+        data = json.loads(raw or "{}")
+    except Exception:
+        fail("bad json")
+    rows = data.get("rows")
+    if not isinstance(rows, list) or not rows or len(rows) > MAX_ROWS:
+        fail("bad rows")
+    c = sqlite3.connect(DB, timeout=30)
+    c.execute("pragma busy_timeout=30000")
+    now = int(time.time() * 1000)
+    written = 0
+    try:
+        for x in rows:
+            if not isinstance(x, dict):
+                fail("bad row")
+            item_guid = as_guid(x.get("item_guid"))
+            user_guid = as_guid(x.get("user_guid"))
+            if not item_guid or not user_guid:
+                fail("missing guid")
+            it = c.execute("select type from item where guid=?",
+                           (item_guid,)).fetchone()
+            if not it or it[0] not in ("Episode", "Movie"):
+                fail("item not found")
+            if not c.execute("select 1 from user where guid=?",
+                             (user_guid,)).fetchone():
+                fail("user not found")
+            ts = as_int(x.get("ts", 0), "ts", 0, MAX_TS)
+            watched = as_int(x.get("watched", 0), "watched", 0, 1)
+            media_guid = as_guid(x.get("media_guid"))
+            if media_guid:
+                ok = c.execute(
+                    "select 1 from item_media where guid=? and item_guid=?",
+                    (media_guid, item_guid)).fetchone()
+                if not ok:
+                    media_guid = ""
+            # 续播还需要上次的流选择；为空时飞牛会回退默认流（看起来从头播）
+            video_guid = as_stream_guid(x.get("video_guid"))
+            audio_guid = as_stream_guid(x.get("audio_guid"))
+            subtitle_guid = as_stream_guid(x.get("subtitle_guid"))
+            resolution = str(x.get("resolution") or "").strip()[:32]
+            bitrate = 0
+            try:
+                bitrate = max(0, min(int(x.get("bitrate") or 0), 10 ** 10))
+            except (TypeError, ValueError):
+                bitrate = 0
+            old = c.execute(
+                "select create_time from item_user_play "
+                "where item_guid=? and user_guid=?",
+                (item_guid, user_guid)).fetchone()
+            create_time = int((old or [0])[0] or now) if old else now
+            c.execute(
+                "insert or replace into item_user_play "
+                "(item_guid,user_guid,ts,watched,media_guid,video_guid,"
+                "audio_guid,subtitle_guid,direct_link_audio_index,resolution,"
+                "bitrate,type,visible,create_time,update_time) "
+                "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (item_guid, user_guid, ts, watched, media_guid, video_guid,
+                 audio_guid, subtitle_guid,
+                 int(x.get("direct_link_audio_index") or -1),
+                 resolution, bitrate, it[0], 1, create_time, now))
+            written += 1
+        c.commit()
+    finally:
+        c.close()
+    print(json.dumps({"ok": True, "written": written}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

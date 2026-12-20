@@ -1,0 +1,156 @@
+"""流式 ZIP 打包（改造自项目2 static/share.py 的 _stream_zip）
+
+与原版的区别：
+- 数据源不是本地文件，而是「逐个文件从网盘取直链再流式读取」
+- 单个文件失败 → 跳过，记入报告，继续下一个
+- 全部失败也生成合法 ZIP，内容只有 下载报告.txt
+"""
+import binascii
+import struct
+import time
+import zlib
+from datetime import datetime
+
+import httpx
+
+LOCAL_SIG = b"PK\x03\x04"
+DESC_SIG = b"PK\x07\x08"
+CDIR_SIG = b"PK\x01\x02"
+EOCD_SIG = b"PK\x05\x06"
+FLAG = 0x08 | 0x800          # data descriptor + UTF-8 文件名
+CHUNK = 512 * 1024
+
+REPORT_NAME = "下载报告.txt"
+
+
+class ZipEntry:
+    """一个文件在流式 ZIP 中的统计"""
+    __slots__ = ("crc", "size_out", "size_in", "name", "offset")
+
+    def __init__(self, name, offset):
+        self.crc = 0
+        self.size_out = 0
+        self.size_in = 0
+        self.name = name
+        self.offset = offset
+
+
+def _local_header(name_bytes, method):
+    return struct.pack(
+        "<4sHHHHHIIIHH", LOCAL_SIG, 20, FLAG, method, 0, 0, 0, 0, 0,
+        len(name_bytes), 0
+    ) + name_bytes
+
+
+def _data_descriptor(entry):
+    return struct.pack("<4sIII", DESC_SIG, entry.crc, entry.size_out, entry.size_in)
+
+
+def _central_entry(entry, method):
+    name = entry.name.encode("utf-8")
+    return struct.pack(
+        "<4s6H3I5H2I", CDIR_SIG, 20, 20, FLAG, method, 0, 0,
+        entry.crc, entry.size_out, entry.size_in, len(name), 0, 0, 0, 0, 0, entry.offset
+    ) + name
+
+
+def _write_entry(name, chunks, state):
+    """把一个条目写进 ZIP 流。
+
+    state: 可变 dict，保存 stream_off 和 cdir_records
+    chunks: 生成 bytes 的迭代器（或 bytes 列表）
+    """
+    name_bytes = name.encode("utf-8")
+    method = 8  # deflate
+    entry = ZipEntry(name, state["off"])
+
+    ih = _local_header(name_bytes, method)
+    state["off"] += len(ih)
+    yield ih
+
+    comp = zlib.compressobj(6, zlib.DEFLATED, -15)
+    for chunk in chunks:
+        if not chunk:
+            continue
+        entry.size_in += len(chunk)
+        entry.crc = binascii.crc32(chunk, entry.crc) & 0xFFFFFFFF
+        out = comp.compress(chunk)
+        if out:
+            entry.size_out += len(out)
+            state["off"] += len(out)
+            yield out
+    tail = comp.flush()
+    if tail:
+        entry.size_out += len(tail)
+        state["off"] += len(tail)
+        yield tail
+
+    d = _data_descriptor(entry)
+    state["off"] += len(d)
+    yield d
+    state["cdir"].append((entry, method))
+
+
+def _finalize(state):
+    cdir_bytes = b"".join(_central_entry(e, m) for e, m in state["cdir"])
+    yield cdir_bytes
+    count = len(state["cdir"])
+    yield struct.pack("<4s4H2LH", EOCD_SIG, 0, 0, count, count,
+                      len(cdir_bytes), state["off"], 0)
+
+
+def stream_zip(items, fetch_url, log=None):
+    """流式 ZIP 生成器
+
+    items: [(显示名, file_id), ...]
+    fetch_url: file_id -> 直链 URL 的可调用对象
+    log: 可选日志回调
+    产出: bytes
+    """
+    state = {"off": 0, "cdir": []}
+    succeeded, failed, skipped = [], [], []
+
+    for idx, (name, fid) in enumerate(items, 1):
+        # 安全化文件名（去掉路径分隔符）
+        safe = str(name).replace("/", "_").replace("\\", "_") or f"item{idx}"
+        try:
+            url = fetch_url(fid)
+            with httpx.Client(timeout=60, follow_redirects=True) as c:
+                with c.stream("GET", url) as resp:
+                    if resp.status_code not in (200, 206):
+                        raise RuntimeError(f"HTTP {resp.status_code}")
+                    yield from _write_entry(safe, resp.iter_bytes(CHUNK), state)
+            succeeded.append(safe)
+            if log:
+                log(f"[{idx}/{len(items)}] OK {safe}")
+        except Exception as e:
+            failed.append((safe, f"{type(e).__name__}: {e}"))
+            if log:
+                log(f"[{idx}/{len(items)}] FAIL {safe} -> {e}")
+
+    # 报告
+    lines = [
+        "下载报告.txt",
+        "=" * 40,
+        f"打包时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"总数：{len(items)}",
+        f"成功：{len(succeeded)}",
+        f"失败：{len(failed)}",
+        "",
+    ]
+    if succeeded:
+        lines.append("[成功清单]")
+        lines.extend(f"- {n}" for n in succeeded)
+        lines.append("")
+    if failed:
+        lines.append("[失败清单]")
+        lines.extend(f"- {n}    原因：{r}" for n, r in failed)
+    else:
+        lines.append("[失败清单]")
+        lines.append("（无）")
+    lines.append("")
+    lines.append(f"生成时间戳：{int(time.time())}")
+
+    report = ("\r\n".join(lines)).encode("utf-8")
+    yield from _write_entry(REPORT_NAME, [report], state)
+    yield from _finalize(state)

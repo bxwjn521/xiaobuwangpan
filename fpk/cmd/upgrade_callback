@@ -1,0 +1,68 @@
+#!/bin/bash
+
+### 升级后执行：数据库与数据目录保持不变，只把已保存的名称同步到新入口配置。
+
+set -u
+
+APPNAME="xiaobu-wangpan"
+PKGVAR="${TRIM_PKGVAR:-/vol1/@appdata/${APPNAME}}"
+APPDEST="${TRIM_APPDEST:-/vol1/@appcenter/${APPNAME}}"
+APP_USER="${TRIM_USERNAME:-${APPNAME}}"
+PY="${APPDEST}/bin/python-runtime/bin/python3"
+[ -x "${PY}" ] || PY="$(command -v python3 2>/dev/null || echo python3)"
+TITLEFILE="${PKGVAR}/app_title.json"
+
+# root 模式：仅在这里用 root 更新受控 root 助手，之后降权到应用包用户执行回调。
+if [ "$(id -u)" = "0" ]; then
+    mkdir -p "${PKGVAR}/logs" "${PKGVAR}/pycache"
+    SYSINST="${APPDEST}/app/system/install-system.sh"
+    if [ -x "${SYSINST}" ]; then
+        bash "${SYSINST}" >> "${PKGVAR}/logs/system_install.log" 2>&1 || true
+    fi
+    LOG_OWNER="${TRIM_UID:-${APP_USER}}"
+    LOG_GROUP="${TRIM_GID:-${APP_USER}}"
+    chown "${LOG_OWNER}:${LOG_GROUP}" "${PKGVAR}/logs/system_install.log" 2>/dev/null || true
+    if ! id "${APP_USER}" >/dev/null 2>&1; then
+        echo "升级失败：应用用户 ${APP_USER} 不存在" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    if command -v setfacl >/dev/null 2>&1 && [ -d "${APPDEST}" ]; then
+        setfacl -m "u:${APP_USER}:rwx,m::rwx" "${APPDEST}" 2>/dev/null || true
+    fi
+    exec runuser -u "${APP_USER}" -- "$0" "$@"
+fi
+
+mkdir -p "${PKGVAR}/logs" "${PKGVAR}/pycache"
+
+# 服务端口兜底：升级时若已有文件保留；没有文件但运行环境提供了端口则写入
+if [ ! -r "${PKGVAR}/app_port" ]; then
+    PORT="${TRIM_SERVICE_PORT:-}"
+    case "${PORT}" in
+        ''|*[!0-9]*) ;;
+        *)
+            PORT=$((10#${PORT}))
+            if [ "${PORT}" -ge 1 ] && [ "${PORT}" -le 65535 ]; then
+                printf '%s' "${PORT}" > "${PKGVAR}/app_port"
+                chmod 644 "${PKGVAR}/app_port" 2>/dev/null || true
+            fi
+            ;;
+    esac
+fi
+
+if [ -f "${TITLEFILE}" ] && [ -s "${TITLEFILE}" ] && [ -f "${APPDEST}/ui/config" ]; then
+    TITLE="$("${PY}" -c 'import json,sys;print(json.load(open(sys.argv[1],encoding="utf-8")).get("title",""))' "${TITLEFILE}" 2>/dev/null || true)"
+    if [ -n "${TITLE}" ]; then
+        "${PY}" - "${APPDEST}/ui/config" "${TITLE}" <<'PY'
+import json, sys
+path, title = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8") as f:
+    data = json.load(f)
+for entry in (data.get(".url") or {}).values():
+    entry["title"] = title
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(data, f, ensure_ascii=False, indent=2)
+PY
+    fi
+fi
+
+exit 0

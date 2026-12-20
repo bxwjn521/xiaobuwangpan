@@ -1,0 +1,203 @@
+#!/bin/bash
+
+### 生命周期脚本：应用直接监听服务端口（端口来自安装向导/应用设置，经 TRIM_SERVICE_PORT 或 app_port 文件传入）。
+### 自带 Python 运行时、aria2c 与 ffmpeg，不依赖系统组件。
+### config/privilege 使用 root 模式仅用于生命周期特权准备；运行控制必须先降权到应用包用户。
+
+if [ "$(id -u)" = "0" ]; then
+    APP_USER="${TRIM_USERNAME:-xiaobu-wangpan}"
+    if ! id "${APP_USER}" >/dev/null 2>&1; then
+        echo "小布网盘启动失败：应用用户 ${APP_USER} 不存在" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    exec runuser -u "${APP_USER}" -- "$0" "$@"
+fi
+
+LOG_DIR="${TRIM_PKGVAR}/logs"
+LOG_FILE="${LOG_DIR}/service.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+PORT_FILE="${TRIM_PKGVAR}/app_port"
+PYTHON="${TRIM_APPDEST}/bin/python-runtime/bin/python3"
+SITE_PACKAGES="${TRIM_APPDEST}/venv/lib/python3.11/site-packages"
+ARIA2_BIN="${TRIM_APPDEST}/bin/aria2/aria2c"
+ARIA2_LIB="${TRIM_APPDEST}/bin/aria2/lib"
+
+mkdir -p "${LOG_DIR}"
+
+export PATH="${TRIM_APPDEST}/bin:${TRIM_APPDEST}/bin/aria2:${PATH}"
+export PYTHONPATH="${SITE_PACKAGES}${PYTHONPATH:+:${PYTHONPATH}}"
+export PYTHONPYCACHEPREFIX="${TRIM_PKGVAR}/pycache"
+export PYTHONUNBUFFERED=1
+export TZ="${TZ:-Asia/Shanghai}"
+export PAN_ARIA2C="${ARIA2_BIN}"
+export LD_LIBRARY_PATH="${ARIA2_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export WANGPAN_FFMPEG="${TRIM_APPDEST}/bin/ffmpeg"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
+}
+
+check_process() {
+    local pid=$1
+    [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null
+}
+
+status() {
+    if [ -f "${PID_FILE}" ]; then
+        local pid
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if check_process "${pid}"; then
+            return 0
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    return 1
+}
+
+resolve_port() {
+    local port="${TRIM_SERVICE_PORT:-${PAN_PORT:-}}"
+    case "${port}" in
+        ''|*[!0-9]*) port="" ;;
+    esac
+    if [ -z "${port}" ] && [ -r "${PORT_FILE}" ]; then
+        port="$(tr -d '[:space:]' < "${PORT_FILE}")"
+    fi
+    case "${port}" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    port=$((10#${port}))
+    if [ "${port}" -lt 1 ] || [ "${port}" -gt 65535 ]; then
+        return 1
+    fi
+    printf '%s' "${port}"
+}
+
+port_ready() {
+    "${PYTHON}" -c '
+import socket, sys
+port = int(sys.argv[1])
+for fam, addr in ((socket.AF_INET, ("127.0.0.1", port)),
+                  (socket.AF_INET6, ("::1", port))):
+    s = socket.socket(fam, socket.SOCK_STREAM)
+    s.settimeout(0.5)
+    try:
+        s.connect(addr)
+        sys.exit(0)
+    except Exception:
+        pass
+    finally:
+        s.close()
+sys.exit(1)
+' "$1"
+}
+
+start_process() {
+    if status; then
+        return 0
+    fi
+    if [ ! -x "${PYTHON}" ]; then
+        log_msg "缺少自带 Python 运行时：${PYTHON}"
+        echo "小布网盘启动失败：安装包缺少自带 Python 运行时" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        return 1
+    fi
+    local PORT
+    if ! PORT="$(resolve_port)"; then
+        log_msg "缺少有效服务端口（TRIM_SERVICE_PORT=${TRIM_SERVICE_PORT:-}，${PORT_FILE}）"
+        echo "小布网盘启动失败：未配置服务端口，请在应用设置中设置端口" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        return 1
+    fi
+    log_msg "Starting xiaobu-wangpan on port ${PORT} ..."
+    cd "${TRIM_APPDEST}" || {
+        echo "应用目录不存在：${TRIM_APPDEST}" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        return 1
+    }
+    rm -f "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
+    umask 000
+    export PAN_PORT="${PORT}"
+    bash -c "exec '${PYTHON}' -m app.serve --port '${PORT}'" >> "${LOG_FILE}" 2>&1 &
+    printf "%s" "$!" > "${PID_FILE}"
+    # 等端口就绪（最多 20 秒）
+    local i=0
+    while [ ${i} -lt 40 ]; do
+        if status && port_ready "${PORT}"; then
+            log_msg "Started on port ${PORT}, pid=$(cat "${PID_FILE}")"
+            return 0
+        fi
+        if ! status; then
+            break
+        fi
+        sleep 0.5
+        i=$((i + 1))
+    done
+    log_msg "Failed to start on port ${PORT}, see ${LOG_FILE}"
+    echo "小布网盘启动失败，请查看日志：${LOG_FILE}" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    return 1
+}
+
+stop_aria2() {
+    # uvicorn 的 shutdown 钩子会优雅关闭 aria2；这里兜底处理钩子没跑到的情况。
+    # aria2 收到 TERM 会保存 session 再退出，断点续传不受影响。
+    local pids
+    pids=$(pgrep -f "bin/aria2/aria2c .*--rpc-listen-port=6800" 2>/dev/null || true)
+    if [ -z "${pids}" ]; then
+        return 0
+    fi
+    log_msg "Stopping aria2 pid=$(echo ${pids} | tr ' ' ',') ..."
+    kill -TERM ${pids} 2>/dev/null || true
+    local count=0
+    while [ ${count} -lt 10 ]; do
+        sleep 1
+        local alive=""
+        for p in ${pids}; do
+            check_process "${p}" && alive="${alive} ${p}"
+        done
+        if [ -z "${alive}" ]; then
+            return 0
+        fi
+        count=$((count + 1))
+    done
+    log_msg "Force killing aria2 pid=$(echo ${pids} | tr ' ' ',')"
+    kill -KILL ${pids} 2>/dev/null || true
+}
+
+stop_process() {
+    if [ -r "${PID_FILE}" ]; then
+        local pid
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if check_process "${pid}"; then
+            log_msg "Stopping pid=${pid} ..."
+            kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1
+            local count=0
+            while check_process "${pid}" && [ ${count} -lt 10 ]; do
+                sleep 1
+                count=$((count + 1))
+            done
+            if check_process "${pid}"; then
+                log_msg "Force killing pid=${pid}"
+                kill -KILL "${pid}" 2>/dev/null
+            fi
+        fi
+    fi
+    stop_aria2
+    rm -f "${PID_FILE}"
+    return 0
+}
+
+case "$1" in
+    start)
+        start_process
+        ;;
+    stop)
+        stop_process
+        ;;
+    status)
+        if status; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    *)
+        echo "Unknown command: $1" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+        ;;
+esac

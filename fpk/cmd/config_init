@@ -1,0 +1,23 @@
+#!/bin/bash
+
+### 应用设置前执行：回显当前服务端口，作为设置页初始值。
+
+# config/privilege 为 root 模式；只读配置，降权到应用包用户执行。
+if [ "$(id -u)" = "0" ]; then
+    APP_USER="${TRIM_USERNAME:-xiaobu-wangpan}"
+    if id "${APP_USER}" >/dev/null 2>&1; then
+        exec runuser -u "${APP_USER}" -- "$0" "$@"
+    fi
+fi
+
+PORT=""
+if [ -r "${TRIM_PKGVAR}/app_port" ]; then
+    PORT="$(tr -d '[:space:]' < "${TRIM_PKGVAR}/app_port")"
+fi
+if [ -z "${PORT}" ] && [ -n "${TRIM_SERVICE_PORT:-}" ]; then
+    PORT="${TRIM_SERVICE_PORT}"
+fi
+if [ -n "${PORT}" ]; then
+    echo "wizard_app_port=${PORT}"
+fi
+exit 0
