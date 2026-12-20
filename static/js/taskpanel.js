@@ -1159,6 +1159,9 @@ function applyChildState(taskId, items){
     if(rk.indexOf(pfx) !== 0) return;
     var rel = rk.slice(pfx.length);
     var st = items[rel];
+    if(st && st.is_dir === undefined){
+      st.is_dir = (el.getAttribute('data-dir') === '1');
+    }
     if(!st){
       // 空目录占位行不是后端真实子项，轻量轮询时不要把它当成已消失的子项删掉。
       // 只有明确知道父目录已不空时才移除，避免展开空文件夹后占位行秒消失。

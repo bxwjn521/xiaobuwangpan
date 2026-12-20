@@ -1602,6 +1602,7 @@ def children(task_id: int, rels=None, group: str = "all") -> dict:
         for name, ch in (data.get("root", {}).get("children") or {}).items():
             full = (rel + "/" + name) if rel else name
             out[full] = {
+                "is_dir": bool(ch.get("is_dir")),
                 "status": ch.get("status"),
                 "progress": ch.get("progress"),
                 "speed": ch.get("speed"),
