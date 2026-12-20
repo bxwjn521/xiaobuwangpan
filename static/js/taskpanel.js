@@ -1448,6 +1448,13 @@ function tkRowSpdText(t){
 
 function crossRowStatus(t){
   var st = (t && t.status) || 'pending';
+  // 跨盘「已完成」分类：只有全部文件都完成（含跳过）才标记「完成」，部分完成的目录/任务状态留空
+  if(_tkTab === 'cross' && _tkFilter === 'done'){
+    var total = Number((t && t.files_total) || 0);
+    var done = Number((t && t.files_done) || 0) + Number((t && t.files_skipped) || 0);
+    var full = total > 0 ? done >= total : (st === 'done');
+    return full ? '完成' : '';
+  }
   if(st === 'done'){
     var _in = Number(t.instant_count || 0);
     var _re = Number(t.relay_count || 0);
