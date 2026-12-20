@@ -654,6 +654,7 @@ def _download_and_prepare(info, mode):
         "status_file": str(STATUS_FILE),
         "log_file": str(LOG_FILE),
         "tmp_base": str(TMP_BASE),
+        "install_lock": str(UPDATE_BASE_DIR / "install.lock"),
         "download_files": [str(core_tar)],
     }
     job_path = TMP_BASE / "job.json"

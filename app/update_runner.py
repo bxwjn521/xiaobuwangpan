@@ -15,7 +15,6 @@ import time
 import urllib.request
 from pathlib import Path
 
-INSTALL_LOCK = "/tmp/xiaobu-update-install.lock"
 
 
 def now():
@@ -192,7 +191,10 @@ def recover_leftover(job):
 
 
 def acquire_install_lock(job, timeout=600):
-    f = open(INSTALL_LOCK, "w")
+    # 锁文件放在应用自己的数据目录(应用账号可写), 避免 /tmp 里 root 建的旧锁导致无权限
+    lock_path = job.get("install_lock") or str(Path(job["backup_dir"]).parent / "install.lock")
+    Path(lock_path).parent.mkdir(parents=True, exist_ok=True)
+    f = open(lock_path, "w")
     deadline = time.time() + timeout
     waited = False
     while True:
