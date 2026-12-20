@@ -5668,7 +5668,8 @@ def refresh_cross_counts(task_id: int):
             # 一起算会重复计数（曾出现 done_size 43GB > 实际 18.7GB）。
             " SUM(CASE WHEN is_dir=0 THEN COALESCE(size,0) ELSE 0 END) total_size,"
             " SUM(CASE WHEN is_dir=0 AND status IN ('done','skipped') THEN COALESCE(size,0)"
-            "          WHEN is_dir=0 THEN COALESCE(size_done,0) ELSE 0 END) done_size"
+            "          WHEN is_dir=0 THEN COALESCE(size,0) * COALESCE(progress,0) / 100.0"
+            "          ELSE 0 END) done_size"
             " FROM cross_files WHERE task_id=?", (int(task_id),)).fetchone()
         c.execute(
             "UPDATE cross_tasks SET files_total=?, files_done=?,"
@@ -5721,11 +5722,12 @@ def cross_dir_aggs(task_id: int, parent_rel: str) -> dict:
             " SUM(CASE WHEN is_dir=0 AND status='paused' THEN 1 ELSE 0 END) paused,"
             " SUM(CASE WHEN is_dir=0 THEN COALESCE(size,0) ELSE 0 END) size_total,"
             " SUM(CASE WHEN is_dir=0 AND status IN ('done','skipped') THEN COALESCE(size,0)"
-            "          WHEN is_dir=0 THEN COALESCE(size_done,0) ELSE 0 END) size_done"
+            "          WHEN is_dir=0 THEN COALESCE(size,0) * COALESCE(progress,0) / 100.0"
+            "          ELSE 0 END) size_done"
             " FROM (SELECT CASE WHEN instr(rest,'/')>0"
             "                    THEN substr(rest,1,instr(rest,'/')-1) ELSE rest END seg,"
-            "              rest, is_dir, status, size, size_done"
-            "       FROM (SELECT substr(rel_path, ?) rest, is_dir, status, size, size_done"
+            "              rest, is_dir, status, size, size_done, progress"
+            "       FROM (SELECT substr(rel_path, ?) rest, is_dir, status, size, size_done, progress"
             "             FROM cross_files WHERE task_id=? AND rel_path LIKE ? ESCAPE '\\'"
             "               AND rel_path<>?))"
             " GROUP BY seg",

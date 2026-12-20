@@ -550,6 +550,8 @@ def _upload_tick(state: dict, sent: int, file_id: int, task_id: int, size: int):
     try:
         _update_file(file_id, speed=spd, progress=min(99.9, pct))
         db.update_cross_task(task_id, speed=spd)
+        # 进度按大小计算：当前上传文件的 progress 实时计入任务总进度
+        db.refresh_cross_counts(task_id)
     except Exception:
         pass
 
