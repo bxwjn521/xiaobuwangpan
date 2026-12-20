@@ -663,20 +663,20 @@ function applySnapshot(){
     netEl.textContent = tkFmtSpeed(sp);
     netEl.style.display = '';
   }
+  if(_tkTab === 'cross' && host){
+    var cnEl = host.querySelector('#tkCrossNet');
+    if(cnEl){
+      var cnNet = s.net || {};
+      cnEl.textContent = '↓ ' + tkFmtSpeed(cnNet.down || 0)
+        + '  ↑ ' + tkFmtSpeed(cnNet.up || 0);
+    }
+  }
   var ae = document.activeElement;
   if(ae && (ae.id === 'tkLimit' || ae.id === 'tkLimitDown'
             || ae.id === 'tkLimitUp' || ae.id === 'tkConc'
             || ae.id === 'tkDrive' || ae.id === 'tkDriveLimit')) return;
 
   if(_tkTab === 'cross'){
-    if(host){
-      var cnEl = host.querySelector('#tkCrossNet');
-      if(cnEl){
-        var cnNet = s.net || {};
-        cnEl.textContent = '↓ ' + tkFmtSpeed(cnNet.down || 0)
-          + '  ↑ ' + tkFmtSpeed(cnNet.up || 0);
-      }
-    }
     var _cl = Number(s.cross_down_limit_mb || 0);
     var _cu = Number(s.cross_up_limit_mb || 0);
     var _clEl = host.querySelector('#tkLimitDown');

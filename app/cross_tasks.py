@@ -532,33 +532,33 @@ def _speed_tick(state: dict, nbytes: int, file_id: int, task_id: int):
 
 
 def _upload_tick(state: dict, sent: int, file_id: int, task_id: int, size: int):
-    """上传阶段的速度/进度。
-
-    适配器按分片回调（百分比或字节数），这里统一换算成「已上传字节」，
-    只在字节数前进时更新速度；否则会把下载阶段的旧速度一直挂在界面上。
-    """
+    """记录上传回调的已传字节；速度/进度由上传监控线程每 1 秒按滑动窗口更新。"""
     if sent > state.get("sent", 0):
         state["sent"] = sent
     delta = state["sent"] - state.get("net_last", 0)
     if delta > 0:
         state["net_last"] = state["sent"]
         _net_add("up", delta)
-    now = time.time()
-    if now - state.get("t", 0) < 1.0:
-        return
-    dt = max(0.001, now - state.get("t", now))
-    spd = max(0.0, (state["sent"] - state.get("last", 0)) / dt)
-    state["last"] = state["sent"]
-    state["t"] = now
-    pct = round(100.0 * state["sent"] / size, 2) if size else 0.0
+
+
+def _active_net_speed() -> dict:
+    """当前跨盘活动文件的实时上下行速度（跨盘任务串行执行，同一时刻只有一个活动文件）。"""
+    down = 0.0
+    up = 0.0
     try:
-        _update_file(file_id, speed=spd, progress=min(99.9, pct),
-                     size_done=state["sent"])
-        db.update_cross_task(task_id, speed=spd)
-        # 进度按大小计算：当前上传文件的 progress 实时计入任务总进度
-        db.refresh_cross_counts(task_id)
+        for t in db.cross_pending_tasks():
+            for f in db.cross_running_files(int(t["id"])):
+                sp = float(f.get("speed") or 0)
+                if sp <= 0:
+                    continue
+                mode = str(f.get("mode") or "")
+                if mode == "downloading":
+                    down += sp
+                elif mode in ("relay", "instant"):
+                    up += sp
     except Exception:
         pass
+    return {"down": down, "up": up}
 
 
 def _valid_content_range(value, start: int, end: int, total: int) -> bool:
@@ -1204,10 +1204,41 @@ def _run_task(task: dict):
                     except Exception:
                         pass
 
-                tgt.upload(str(cached), parent, pre_md5=md5, pre_sha1=sha1,
-                           allow_instant=True, should_cancel=_fc,
-                           on_progress=_on_prog, on_bytes=_on_bytes,
-                           up_info=up_info, on_stage=_on_stage)
+                up_stop = threading.Event()
+
+                def _up_monitor(_fid=f["id"], _size=size, _tid=tid,
+                                _up=up, _stop=up_stop):
+                    samples = [(time.time(), 0)]
+                    while not _stop.wait(1.0):
+                        sent = int(_up.get("sent", 0) or 0)
+                        now = time.time()
+                        samples.append((now, sent))
+                        while len(samples) > 2 and samples[1][0] <= now - 10.0:
+                            samples.pop(0)
+                        dt = samples[-1][0] - samples[0][0]
+                        spd = (max(0.0, samples[-1][1] - samples[0][1]) / dt
+                               if dt > 0 else 0.0)
+                        pct = (min(99.9, max(0.0, 100.0 * sent / _size))
+                               if _size else 0.0)
+                        try:
+                            _update_file(_fid, speed=spd, progress=pct,
+                                         size_done=sent)
+                            db.update_cross_task(_tid, speed=spd)
+                            db.refresh_cross_counts(_tid)
+                        except Exception:
+                            pass
+
+                mon_up = threading.Thread(target=_up_monitor, daemon=True,
+                                          name="cross-up-speed")
+                mon_up.start()
+                try:
+                    tgt.upload(str(cached), parent, pre_md5=md5, pre_sha1=sha1,
+                               allow_instant=True, should_cancel=_fc,
+                               on_progress=_on_prog, on_bytes=_on_bytes,
+                               up_info=up_info, on_stage=_on_stage)
+                finally:
+                    up_stop.set()
+                    mon_up.join(timeout=2)
                 # 中转时用本地 hash 命中秒传的，记成秒传（不再算中转）
                 _update_file(f["id"], status="done",
                              mode=("instant" if up_info.get("instant") else "relay"),
@@ -1760,5 +1791,5 @@ def view(group="running", page=1, page_size=15, drive=None) -> dict:
         "settings": {"cross_down_limit_mb": down_limit_mb(),
                      "cross_up_limit_mb": up_limit_mb(),
                      "cross_limit_mb": down_limit_mb(),
-                     "net": net_speed()},
+                     "net": _active_net_speed()},
     }
