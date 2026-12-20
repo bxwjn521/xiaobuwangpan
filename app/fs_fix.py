@@ -3,8 +3,9 @@
 只对「已授权目录」内的路径生效；不解除子目录的阻断继承，也不改动其他
 用户/应用的权限，只额外追加一条当前应用用户的 ACE。
 
-仅应用自己可授权的文件直接调 trimacl；不属于应用自己的文件不再走 root
-助手，由前端通过飞牛官方授权 API 重新授权目录后重试。
+应用自己可授权的文件直接调 trimacl；不属于应用自己的文件（例如被其他应用
+改写过 ACL 或带独立 ACL 移入的文件）在 trimacl 失败后调用受控 root 助手
+xiaobu-acl-sync 补应用用户 ACE，再重试。
 """
 import builtins
 import os
@@ -68,6 +69,13 @@ def _grant(path):
         ok = r.returncode == 0
     except Exception:
         ok = False
+    if not ok:
+        # 不是自己的文件（常见于被其他应用改写 ACL 或带独立 ACL 移入），请 root 助手补
+        try:
+            from . import acl_helper
+            ok = acl_helper.repair(p)
+        except Exception:
+            ok = False
     with _LOCK:
         _FIXED[p] = (ok, now)
     if ok:

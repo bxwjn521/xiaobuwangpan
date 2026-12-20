@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1954
-基线提交：03044d5（v1953）
+当前版本：v1955
+基线提交：c7a8f72（v1954）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1954 | （本提交） | 重写仓库主页 `README.md` 为面向用户的项目介绍（功能特性、FPK 安装步骤、在线升级说明、Releases 资源说明、技术栈与仓库说明），移除旧的内部开发状态与部署路径内容。`README.md`、`VERSION.md` |
+| v1955 | （本提交） | 恢复授权目录 ACL root 修复助手（不上架应用中心，自用）：①从 v1836 恢复 `app/system/xiaobu-acl-sync` 与 `app/acl_helper.py`，仅处理 `shared_dirs.json` 授权根目录内路径，校验调用者必须是 `xiaobu-wangpan`，拒绝符号链接/不存在/越界路径，只给应用 uid 追加 Trim-ACL ACE，不 chown、不改 mode、不删他人 ACE；②`app/fs_fix.py` 的 `_grant()` 在应用账号自行调用 `trimacl` 失败后回退调用 `acl_helper.repair()`，成功补权限后重试原文件操作（上传哈希、读取等）；③`app/system/install-system.sh` 同时安装 `/usr/local/sbin/xiaobu-acl-sync`，sudoers 增加该脚本白名单；卸载脚本原本已清理该文件无需改动。版本升 1.1.18。`app/system/xiaobu-acl-sync`、`app/acl_helper.py`、`app/fs_fix.py`、`app/system/install-system.sh`、`app/system/xiaobu-wangpan-progress.sudoers`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1954 | c7a8f72 | 重写仓库主页 `README.md` 为面向用户的项目介绍（功能特性、FPK 安装步骤、在线升级说明、Releases 资源说明、技术栈与仓库说明），移除旧的内部开发状态与部署路径内容。`README.md`、`VERSION.md` |
 | v1953 | 03044d5 | 修复在线升级接口 404：`app/updater.py` 的 router 已带 `prefix="/api/update"`，`app/main.py` 注册时又重复加了一次 `/api/update` 前缀，导致实际路由变成 `/api/update/api/update/*`，弹窗显示 Not Found；改为 `app.include_router(updater_mod.router, tags=["update"])`。版本升到 1.1.17。`app/main.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1952 | a5c67f8 | 修复在线升级 runner 锁文件权限问题：升级锁从 `/tmp/xiaobu-update-install.lock` 改到应用数据目录 `$TRIM_PKGVAR/xiaobu-update/wangpan/install.lock`（job 传递 `install_lock`，runner 缺省回退到 `backup_dir` 同级的 `install.lock`），避免 `/tmp` 下已有 root 属主同名锁时应用账号无写权限导致升级直接失败；已用真实在线升级流程验证 1.1.15 → 1.1.16 成功。`app/updater.py`、`app/update_runner.py`、`VERSION.md` |
 | v1951 | 6959382 | 新增与项目1/2一致的 GitHub 在线升级模式：①新增 `VERSION`（1.1.16）与 `app/updater.py`、`app/update_runner.py`，从 `bxwjn521/xiaobuwangpan` Releases 拉取 Ed25519 签名清单 `latest.json`，校验大小/SHA256 后独立 runner 以应用账号执行停止服务→备份→替换 `app/`、`static/`、`VERSION`→启动→`/api/health` 健康检查，失败自动回滚；不改数据目录和 `bin/`/`venv/` 自带运行时；②后台默认每 6 小时静默自动升级；③网盘管理弹窗底部「登录设置」右侧新增「检查更新」按钮及在线升级弹窗；④新增 `tools/build_release.py` 构建签名 Release、`docs/update-protocol.md`；⑤`fpk/build.sh` 打包时复制 `VERSION`，`fpk/manifest` 版本升到 1.1.16。`VERSION`、`app/updater.py`、`app/update_runner.py`、`app/main.py`、`static/index.html`、`static/js/update.js`、`static/css/app.css`、`tools/build_release.py`、`docs/update-protocol.md`、`fpk/build.sh`、`fpk/manifest`、`VERSION.md` |

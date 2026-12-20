@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""小布网盘 · 授权目录权限修复助手（root）。
+
+只做一件事：给「授权目录」内的路径追加一条应用用户的 Trim-ACL ACE，
+让应用账号能读、写、进入。不修改属主、不改权限位，也不删除其他用户/
+其他应用的 ACE。
+
+由应用通过 sudo 白名单调用：
+    xiaobu-acl-sync --path /vol2/1000/JNAS/xxx
+
+授权目录来自 $TRIM_PKGVAR/shared_dirs.json（飞牛共享授权缓存）。
+"""
+import argparse
+import fcntl
+import glob
+import json
+import os
+import pwd
+import subprocess
+import sys
+import time
+
+APPNAME = "xiaobu-wangpan"
+TRIMACL = "/usr/trim/bin/trimacl"
+PERMS = "rwxpdDaAeEcCo"
+LOCK = "/run/xiaobu-acl-sync.lock"
+LOG_MAX = 1024 * 1024
+
+
+def _appdata():
+    for d in sorted(glob.glob("/vol[0-9]*/@appdata/%s" % APPNAME)):
+        if os.path.isdir(d):
+            return d
+    return ""
+
+
+def _log(msg):
+    d = _appdata()
+    if not d:
+        return
+    p = os.path.join(d, "logs", "acl-sync.log")
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        if os.path.exists(p) and os.path.getsize(p) > LOG_MAX:
+            with open(p, "rb") as f:
+                tail = f.read()[-LOG_MAX // 4:]
+            with open(p, "wb") as f:
+                f.write(tail)
+        with open(p, "a", encoding="utf-8") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    except Exception:
+        pass
+
+
+def _json(ok, **kw):
+    out = {"ok": bool(ok)}
+    out.update(kw)
+    print(json.dumps(out, ensure_ascii=False))
+    return 0 if ok else 1
+
+
+def _roots():
+    d = _appdata()
+    f = os.path.join(d, "shared_dirs.json") if d else ""
+    if not f or not os.path.isfile(f):
+        return []
+    try:
+        with open(f, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return []
+    paths = data.get("paths") if isinstance(data, dict) else None
+    if not isinstance(paths, list):
+        return []
+    out = []
+    for p in paths:
+        try:
+            p = str(p or "").strip()
+            if p:
+                out.append(os.path.realpath(p))
+        except Exception:
+            continue
+    return out
+
+
+def _authorized(p):
+    for r in _roots():
+        try:
+            if os.path.commonpath([p, r]) == r:
+                return True
+        except (ValueError, OSError):
+            continue
+    return False
+
+
+def main():
+    ap = argparse.ArgumentParser(description="小布网盘授权目录权限修复")
+    ap.add_argument("--path", required=True, help="要修复的路径")
+    ap.add_argument("--uid", type=int, default=0,
+                    help="调试用：直接指定应用 uid（sudo 调用时自动取 SUDO_UID）")
+    args = ap.parse_args()
+
+    raw = str(args.path or "").strip()
+    if not raw:
+        return _json(False, error="缺少路径")
+
+    uid = 0
+    env_uid = (os.environ.get("SUDO_UID") or "").strip()
+    if env_uid.isdigit():
+        uid = int(env_uid)
+    elif args.uid:
+        uid = int(args.uid)
+    if uid <= 0:
+        return _json(False, error="无法确定调用者 uid（请通过 sudo 调用或传 --uid）")
+    try:
+        name = pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return _json(False, error="uid 不存在：%d" % uid)
+    if name != APPNAME:
+        return _json(False, error="uid %d 不是应用用户（%s）" % (uid, APPNAME))
+
+    if os.path.islink(raw):
+        return _json(False, error="不处理符号链接：%s" % raw)
+    p = os.path.realpath(raw)
+    if not os.path.lexists(p):
+        return _json(False, error="路径不存在：%s" % raw)
+    if not _authorized(p):
+        return _json(False, error="路径不在授权目录内：%s" % p)
+
+    lock_fd = None
+    try:
+        os.makedirs(os.path.dirname(LOCK), exist_ok=True)
+        lock_fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_CLOEXEC, 0o644)
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    except Exception:
+        pass
+
+    is_dir = os.path.isdir(p)
+    inherit = "sfd" if is_dir else "sf"
+    spec = "a:u:%d:%s:%s" % (uid, PERMS, inherit)
+    try:
+        r = subprocess.run([TRIMACL, "-m", spec, p],
+                           capture_output=True, text=True, timeout=20)
+        ok = r.returncode == 0
+        err = "" if ok else ((r.stderr or r.stdout or "").strip()[:300])
+    except Exception as ex:
+        ok = False
+        err = "%s: %s" % (type(ex).__name__, ex)
+    finally:
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                os.close(lock_fd)
+            except Exception:
+                pass
+
+    _log(("ok " if ok else "fail ") + p + ("" if ok else (" | " + err)))
+    return _json(ok, path=p, uid=uid, kind="dir" if is_dir else "file",
+                 error=err)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
