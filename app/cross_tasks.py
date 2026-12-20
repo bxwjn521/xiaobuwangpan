@@ -985,7 +985,7 @@ def _run_task(task: dict):
                 rel0 = str(f.get("rel_path") or f.get("name") or "")
                 nm0 = str(f.get("final_name") or f.get("name") or "")
                 _update_file(f["id"], probed=1, final_name=nm0,
-                             status="pending", speed=0, progress=0, size_done=0)
+                             status="pending", mode="", speed=0, progress=0, size_done=0)
                 relay_queue.append((f, rel0, nm0, int(f.get("size") or 0)))
                 _maybe_counts()
                 continue
@@ -1005,24 +1005,28 @@ def _run_task(task: dict):
             if int(f.get("probed") or 0):
                 relay_queue.append((f, rel, name, size))
                 continue
+            # 标记当前正在校验的文件，让树内目录/文件显示「校验中/秒传中」而不是全部队列中
+            _update_file(f["id"], status="running", mode="checking",
+                         speed=0, progress=0, size_done=0, error=None)
             rel_dir = rel.rsplit("/", 1)[0] if "/" in rel else ""
             try:
                 parent = _ensure_rel_dir(tgt, dest_root, rel_dir, dir_cache)
             except Exception as e:
-                _update_file(f["id"], status="failed",
+                _update_file(f["id"], status="failed", mode="",
                              error=f"创建目标目录失败：{e}")
                 continue
 
             taken = _existing_files(tgt, parent, name_cache)
             if taken is None:
-                _update_file(f["id"], status="failed", error="目标目录列举失败",
+                _update_file(f["id"], status="failed", mode="",
+                             error="目标目录列举失败",
                              finished_at=time.time())
                 db.bump_cross_dirs(tid, rel, failed=1)
                 db.refresh_cross_counts(tid)
                 continue
             if name in taken:
                 if task.get("conflict") == "skip":
-                    _update_file(f["id"], status="skipped", progress=100,
+                    _update_file(f["id"], status="skipped", mode="", progress=100,
                                  probed=1, final_name=name,
                                  finished_at=time.time())
                     db.bump_cross_dirs(tid, rel, skipped=1)
@@ -1039,7 +1043,7 @@ def _run_task(task: dict):
                     except Exception as e:
                         # 改名失败不能继续上传：目标盘可能自动改名出 (1)，
                         # 或直接覆盖旧文件，两条路都和「先备份再覆盖」相反。
-                        _update_file(f["id"], status="failed",
+                        _update_file(f["id"], status="failed", mode="",
                                      error="旧文件无法让位：%s" % e,
                                      finished_at=time.time())
                         db.bump_cross_dirs(tid, rel, failed=1)
@@ -1062,6 +1066,7 @@ def _run_task(task: dict):
 
             new_fid = None
             if (md5 or sha1) and not should_cancel():
+                _update_file(f["id"], mode="instant")
                 try:
                     new_fid = tgt.probe_instant_by_hash(
                         parent, name, size, md5=md5, sha1=sha1)
@@ -1078,8 +1083,11 @@ def _run_task(task: dict):
                 db.update_cross_task(tid, speed=0)
                 db.refresh_cross_counts(tid)
                 continue
+            curf = db.get_cross_file(f["id"]) or {}
+            if (curf.get("status") or "") == "paused":
+                continue
             _update_file(f["id"], probed=1, final_name=name,
-                         status="pending", speed=0, progress=0, size_done=0)
+                         status="pending", mode="", speed=0, progress=0, size_done=0)
             relay_queue.append((f, rel, name, size))
             db.refresh_cross_counts(tid)
 
