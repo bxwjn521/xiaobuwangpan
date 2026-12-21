@@ -1673,6 +1673,12 @@ function taskRowHtml(t, depth){
         actions += btnHtmlRel('folder_pause', t.folderRoot, '暂停', '', t.folderRel || '');
       } else if(_tkTab !== 'cross' && t.has_stopped && st === 'paused'){
         actions += btnHtmlRel('folder_resume', t.folderRoot, '开始', '', t.folderRel || '');
+      } else if(_tkTab !== 'cross' && st === 'failed'){
+        var _onlyScanFailAll = Number(t.scan_failed_count || 0) > 0
+                               && Number(t.files_total || 0) <= 0;
+        if(!_onlyScanFailAll){
+          actions += btnHtmlRel('folder_retry', t.folderRoot, '重试', '', t.folderRel || '');
+        }
       }
     // 已完成页：文件夹/子文件夹只给「重新下载」+「删除」
     } else if(_tkFilter === 'done'){
@@ -1707,10 +1713,12 @@ function taskRowHtml(t, depth){
       var _allCanToggle = (st === 'running' || st === 'queueing' || st === 'pending'
                            || st === 'paused' || st === 'retrying'
                            || st === 'hashing');
-      if(_tkTab !== 'cross' && _allCanToggle){
+      if(_allCanToggle){
         var _allLabel = _allPaused ? '开始' : '暂停';
         var _allAct = (_allLabel === '开始') ? 'resume' : 'pause';
         actions += btnHtml(_allAct, actId, _allLabel);
+      } else if(st === 'failed'){
+        actions += btnHtml('retry', actId, '重试');
       }
     } else if(_tkFilter === 'done'){
       // 已完成页：下载给「重新下载」；上传的删除统一在下面追加，避免出现两个删除
@@ -1752,7 +1760,7 @@ function taskRowHtml(t, depth){
         } else {
           actions += btnHtmlRel('cross_folder_pause', _crossRoot, '暂停');
         }
-      } else if(_isFailTab){
+      } else if(_isFailTab || (_tkFilter === 'all' && st === 'failed')){
         actions += btnHtmlRel('cross_folder_retry', _crossRoot, '重试');
       }
       actions += btnHtmlRel('cross_folder_delete', _crossRoot, '删除', '#ff4d4f');
@@ -1765,7 +1773,7 @@ function taskRowHtml(t, depth){
         } else if(st !== 'done' && st !== 'skipped'){
           actions += btnHtml('cross_file_pause', t.real_task_id, '暂停');
         }
-      } else if(_isFailTab && st === 'failed'){
+      } else if((_isFailTab || _tkFilter === 'all') && st === 'failed'){
         actions += btnHtml('cross_file_retry', t.real_task_id, '重试');
       }
       actions += btnHtml('cross_file_delete', t.real_task_id, '删除', '#ff4d4f');

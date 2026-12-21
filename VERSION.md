@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1977
-基线提交：7a8333a（v1976）
+当前版本：v1978
+基线提交：e65f49b（v1977）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1977 | （本提交） | 任务中心「全部」标签页补回暂停/开始按钮：`static/js/taskpanel.js` 的 `taskRowHtml()` 在 `_tkFilter==="all"` 下，对下载/上传的文件任务行（running/queueing/pending/paused/retrying/hashing）以及有活动或暂停子任务的文件夹行显示「暂停」或「开始」按钮，再追加「删除」；跨盘标签保持不变；缓存版本 `taskpanel.js?v=20261221t1`。版本升 1.1.40。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1978 | （本提交） | 「全部」标签页补回重试按钮：`static/js/taskpanel.js` 的 `taskRowHtml()` 在 `_tkFilter==="all"` 下对失败文件行显示「重试」，失败文件夹行显示「重试」（仅扫描失败已有补扫按钮时不重复），跨盘失败子项/文件夹行也显示「重试」；相关暂停/开始按钮对所有任务类型生效；缓存版本 `taskpanel.js?v=20261221t2`。版本升 1.1.41。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1977 | e65f49b | 任务中心「全部」标签页补回暂停/开始按钮：`static/js/taskpanel.js` 的 `taskRowHtml()` 在 `_tkFilter==="all"` 下，对下载/上传的文件任务行（running/queueing/pending/paused/retrying/hashing）以及有活动或暂停子任务的文件夹行显示「暂停」或「开始」按钮，再追加「删除」；跨盘标签保持不变；缓存版本 `taskpanel.js?v=20261221t1`。版本升 1.1.40。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1976 | 7a8333a | 修复夸克分块下载任务显示「队列中」且速度为 0：`app/tasks.py` 的 `_download_view()` 原先对所有 `status=running` 且 gid 不在 aria2 active 集合的任务强制改成 `queueing` 并清零速度；夸克分块下载器的 gid 是 `qdl:<id>`，不在 aria2 列表里，导致实际在下载却显示队列中。现对 `qdl:` 前缀任务跳过 aria2 active 判定，保留 running 状态和分块下载器实时速度。版本升 1.1.39。`app/tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1975 | 2a09b51 | 光鸭大文件下载并发调优：实测光鸭 CDN 小 Range 请求有约 0.4s 首字节延迟，v1974 的 4 路 × 4MB 只有约 19MB/s；将 `app/routes/dl.py` 光鸭参数调为 6 路 × 16MB 分片、预取窗口 8 块，并保留失败重试，实测约 65~78MB/s（受 CDN 节点波动影响）；`_agg` 预取窗口可大于并发数，避免单条慢连接卡住顺序输出。版本升 1.1.38。`app/routes/dl.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1974 | b475610 | 光鸭大文件下载多段并发提速：`app/routes/dl.py` 的 `_proxy_stream()` 之前只有夸克启用 Range 并发转发，光鸭等其它网盘走 `gen()` 单连接（光鸭 CDN 单连接约 50MB/s）；现将 `gen_agg`/`gen_range_agg` 合并为可配置 `workers/chunk` 的 `_agg()`，对光鸭启用 4 路 × 4MB 分片并发（整文件及较大 Range 请求均生效），`_fetch_range` 增加最多 3 次重试与更短超时避免单条卡死，客户端 Range 快路径同步生效。版本升 1.1.37。`app/routes/dl.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
