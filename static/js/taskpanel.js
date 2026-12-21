@@ -1667,9 +1667,13 @@ function taskRowHtml(t, depth){
              + ' style="color:#d48806" title="补扫失败目录">补扫</button>';
   }
   if(t.is_dir && t.folderRoot){
-    // 全部页只保留补扫（上方已加）和删除；状态操作去对应子标签
+    // 全部页：补扫（上方已加）、进行中可暂停/已暂停可开始、删除
     if(_tkFilter === 'all'){
-      // 不追加暂停/重试/开始/重新下载
+      if(_tkTab !== 'cross' && t.has_active){
+        actions += btnHtmlRel('folder_pause', t.folderRoot, '暂停', '', t.folderRel || '');
+      } else if(_tkTab !== 'cross' && t.has_stopped && st === 'paused'){
+        actions += btnHtmlRel('folder_resume', t.folderRoot, '开始', '', t.folderRel || '');
+      }
     // 已完成页：文件夹/子文件夹只给「重新下载」+「删除」
     } else if(_tkFilter === 'done'){
       if(_tkTab !== 'upload' && _tkTab !== 'cross'){
@@ -1698,7 +1702,16 @@ function taskRowHtml(t, depth){
     }
   } else if(actId){
     if(_tkFilter === 'all'){
-      // 全部页文件行只保留删除；暂停/重试/重新下载去对应子标签
+      // 全部页文件行：进行中/暂停中保留暂停/开始按钮，其余只保留删除
+      var _allPaused = (st === 'paused');
+      var _allCanToggle = (st === 'running' || st === 'queueing' || st === 'pending'
+                           || st === 'paused' || st === 'retrying'
+                           || st === 'hashing');
+      if(_tkTab !== 'cross' && _allCanToggle){
+        var _allLabel = _allPaused ? '开始' : '暂停';
+        var _allAct = (_allLabel === '开始') ? 'resume' : 'pause';
+        actions += btnHtml(_allAct, actId, _allLabel);
+      }
     } else if(_tkFilter === 'done'){
       // 已完成页：下载给「重新下载」；上传的删除统一在下面追加，避免出现两个删除
       if(st === 'done' && _tkTab !== 'upload' && _tkTab !== 'cross'){
