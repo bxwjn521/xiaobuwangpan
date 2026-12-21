@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1974
-基线提交：8908e21（v1973）
+当前版本：v1975
+基线提交：b475610（v1974）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1974 | （本提交） | 光鸭大文件下载多段并发提速：`app/routes/dl.py` 的 `_proxy_stream()` 之前只有夸克启用 Range 并发转发，光鸭等其它网盘走 `gen()` 单连接（光鸭 CDN 单连接约 50MB/s）；现将 `gen_agg`/`gen_range_agg` 合并为可配置 `workers/chunk` 的 `_agg()`，对光鸭启用 4 路 × 4MB 分片并发（整文件及较大 Range 请求均生效），`_fetch_range` 增加最多 3 次重试与更短超时避免单条卡死，客户端 Range 快路径同步生效。版本升 1.1.37。`app/routes/dl.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1975 | （本提交） | 光鸭大文件下载并发调优：实测光鸭 CDN 小 Range 请求有约 0.4s 首字节延迟，v1974 的 4 路 × 4MB 只有约 19MB/s；将 `app/routes/dl.py` 光鸭参数调为 6 路 × 16MB 分片、预取窗口 8 块，并保留失败重试，实测约 65~78MB/s（受 CDN 节点波动影响）；`_agg` 预取窗口可大于并发数，避免单条慢连接卡住顺序输出。版本升 1.1.38。`app/routes/dl.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1974 | b475610 | 光鸭大文件下载多段并发提速：`app/routes/dl.py` 的 `_proxy_stream()` 之前只有夸克启用 Range 并发转发，光鸭等其它网盘走 `gen()` 单连接（光鸭 CDN 单连接约 50MB/s）；现将 `gen_agg`/`gen_range_agg` 合并为可配置 `workers/chunk` 的 `_agg()`，对光鸭启用 4 路 × 4MB 分片并发（整文件及较大 Range 请求均生效），`_fetch_range` 增加最多 3 次重试与更短超时避免单条卡死，客户端 Range 快路径同步生效。版本升 1.1.37。`app/routes/dl.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1973 | 8908e21 | 修复在线升级检查更新拿到旧版清单：GitHub CDN 按请求 `Accept` 头缓存 `releases/latest` 的 302 跳转，`app/updater.py` 的 `_fetch_url()` 之前带 `Accept: application/octet-stream, application/json, */*`，发布 v1.1.35 后仍被跳到 v1.1.17 的 `latest.json`；改为只带 User-Agent + `Cache-Control: no-cache`，并在 `fetch_manifest()` 请求 `latest.json`/`.sig` 时追加时间戳查询参数绕过 CDN 缓存。版本升 1.1.36。`app/updater.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1972 | d8c11b2 | 在线升级入口改为主页右上角圆形按钮：①`static/index.html` 新增 `#homeUpdateBtn` 圆形悬浮按钮（同 `.home-cards-btn` 样式，带刷新/升级 SVG 图标），移除网盘管理弹窗底部的「检查更新」按钮；②`static/css/app.css` 新增 `.home-update-btn{top:114px}`，定位在设置按钮下方；③`static/js/update.js` 绑定 `homeUpdateBtn` 打开在线升级弹窗；缓存版本 `app.css?v=20261220l2`、`update.js?v=20261220a2`。版本升 1.1.35。`static/index.html`、`static/css/app.css`、`static/js/update.js`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1971 | dbc0e41 | 目录选择弹窗的「新建文件夹」输入框禁用并清理历史记录：①`static/js/home.js` 的 `askInput()` 支持 `noHistory` 选项，传入时输入框带 `data-no-input-history="1"` 且不绑定历史 kind，`input_history.js` 不加载也不记录该输入框历史；②`static/js/nasmount.js` 的 `mkdirHere()` 调用 `askInput()` 时传 `noHistory: true`；③清理服务端 `ui_name_history` 表 `kind=ask:新建文件夹` 的已有记录；缓存版本 `home.js?v=20261220h1`、`nasmount.js?v=20261220n1`。版本升 1.1.34。`static/js/home.js`、`static/js/nasmount.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |

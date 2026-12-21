@@ -194,10 +194,11 @@ def _proxy_stream(a, file_id: str, request: Request, known_size: int = 0):
             if own:
                 c.close()
 
-    def _agg(total_start, total_end, workers, chunk):
+    def _agg(total_start, total_end, workers, chunk, window=None):
         ranges = [(s, min(total_end, s + chunk - 1))
                   for s in range(total_start, total_end + 1, chunk)]
-        timeout = httpx.Timeout(30, connect=10, read=25)
+        window = max(workers, int(window or workers))
+        timeout = httpx.Timeout(30, connect=10, read=20)
         limits = httpx.Limits(max_connections=workers + 4,
                               max_keepalive_connections=workers + 4)
         with httpx.Client(timeout=timeout, follow_redirects=True,
@@ -206,14 +207,16 @@ def _proxy_stream(a, file_id: str, request: Request, known_size: int = 0):
             pending = {}
             try:
                 next_i = 0
-                while next_i < min(workers, len(ranges)):
+                # 预取窗口可以大于并发数：某条连接偶发变慢时，其余连接继续
+                # 往后预取，避免顺序输出被单条慢连接卡住整条流水线。
+                while next_i < min(window, len(ranges)):
                     a0, b0 = ranges[next_i]
                     pending[next_i] = ex.submit(_fetch_range, a0, b0, client)
                     next_i += 1
                 for i in range(len(ranges)):
                     fut = pending.pop(i)
                     yield fut.result()
-                    if next_i < len(ranges):
+                    while next_i < len(ranges) and len(pending) < window:
                         a0, b0 = ranges[next_i]
                         pending[next_i] = ex.submit(_fetch_range, a0, b0, client)
                         next_i += 1
@@ -222,12 +225,12 @@ def _proxy_stream(a, file_id: str, request: Request, known_size: int = 0):
                     _f.cancel()
                 ex.shutdown(wait=False, cancel_futures=True)
 
-    def gen_agg(total, workers=24, chunk=1024 * 1024):
-        return _agg(0, total - 1, workers, chunk)
+    def gen_agg(total, workers=24, chunk=1024 * 1024, window=None):
+        return _agg(0, total - 1, workers, chunk, window)
 
-    def gen_range_agg(start, end, workers=24, chunk=1024 * 1024):
+    def gen_range_agg(start, end, workers=24, chunk=1024 * 1024, window=None):
         """按客户端请求的范围分段并发拉取（夸克/光鸭单连接会被 CDN 限速）。"""
-        return _agg(start, end, workers, chunk)
+        return _agg(start, end, workers, chunk, window)
 
     def gen():
         with httpx.Client(timeout=httpx.Timeout(connect=10, read=120,
@@ -265,8 +268,8 @@ def _proxy_stream(a, file_id: str, request: Request, known_size: int = 0):
                     if key0 == "quark":
                         body0 = gen_range_agg(start, end)
                     else:
-                        body0 = gen_range_agg(start, end, workers=4,
-                                              chunk=4 * 1024 * 1024)
+                        body0 = gen_range_agg(start, end, workers=6,
+                                              chunk=16 * 1024 * 1024, window=8)
                 else:
                     body0 = gen()
                 return StreamingResponse(body0, status_code=206, headers=hs,
@@ -370,20 +373,23 @@ def _proxy_stream(a, file_id: str, request: Request, known_size: int = 0):
         head_status = 206
 
     # 夸克/光鸭单连接会被 CDN 限速：整文件、以及较大的 Range 请求都改多段并发。
-    # 光鸭 CDN 并发连接过多反而不稳定，实测 4 路 × 4MB 分片最稳（约 100MB/s）。
+    # 光鸭单次 Range 请求有约 0.4s 首字节延迟，必须用大分片摊薄；
+    # 实测 6 路 × 16MB 分片（预取 8 块）最稳，约 75~90MB/s。
     key = getattr(a, "key", "") or ""
     multi_cdn = key in ("quark", "guangya")
-    agg_workers = 24 if key == "quark" else 4
-    agg_chunk = 1024 * 1024 if key == "quark" else 4 * 1024 * 1024
+    agg_workers = 24 if key == "quark" else 6
+    agg_chunk = 1024 * 1024 if key == "quark" else 16 * 1024 * 1024
+    agg_window = 24 if key == "quark" else 8
     agg_range = bool(
         multi_cdn and range_start is not None and range_end is not None
         and (range_end - range_start + 1) >= 2 * 1024 * 1024
     )
     if agg_range:
-        body = gen_range_agg(range_start, range_end,
-                             workers=agg_workers, chunk=agg_chunk)
+        body = gen_range_agg(range_start, range_end, workers=agg_workers,
+                             chunk=agg_chunk, window=agg_window)
     elif multi_cdn and not rng and total > DIRECT_LIMIT:
-        body = gen_agg(total, workers=agg_workers, chunk=agg_chunk)
+        body = gen_agg(total, workers=agg_workers, chunk=agg_chunk,
+                       window=agg_window)
     else:
         body = gen()
     return StreamingResponse(
