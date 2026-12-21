@@ -7239,8 +7239,11 @@ def _download_view(group="running", page=1, page_size=15, drive=None) -> dict:
         # 速度与顶部总速度同源（同一个平滑快照）
         _disp_status = raw_status
         _disp_speed = int(_speed_map_all.get(_p_full, 0)) if _p_full else 0
+        # 夸克分块下载（gid=qdl:<id>）不在 aria2 队列里，不能按 aria2 active 判断；
+        # 否则正在下载的分块任务会被误显示为「队列中」且速度为 0。
+        _is_qdl = str(r.get("gid") or "").startswith("qdl:")
         if (_aria_ok and raw_status == "running" and r.get("gid")
-                and r["gid"] not in _active_gids):
+                and not _is_qdl and r["gid"] not in _active_gids):
             _disp_status = "queueing"
             _disp_speed = 0
         if _disp_status not in ("running", "queueing"):
