@@ -72,7 +72,7 @@ function tkActivateHost(hostId, root){
   tkStartTimer(h);
 }
 
-/* 启动当前宿主的面板轮询（1 秒一次，宿主不可见就自停） */
+/* 启动当前宿主的面板轮询（0.5 秒一次，宿主不可见就自停） */
 function tkStartTimer(h){
   if(_taskTimer){ clearInterval(_taskTimer); _taskTimer = null; }
   _taskTimer = setInterval(function(){
@@ -83,7 +83,7 @@ function tkStartTimer(h){
       clearInterval(_taskTimer); _taskTimer = null; return;
     }
     refreshTaskPanel();
-  }, 1000);
+  }, 500);
 }
 
 function openTaskPanel(fresh, tab){
@@ -233,7 +233,7 @@ function _openTaskPanel(hostId, fresh, tab, drive, modal){
         _taskTimer = setInterval(function(){
           if(!tkEl('tkList')){ clearInterval(_taskTimer); _taskTimer = null; return; }
           refreshTaskPanel();
-        }, 1000);
+        }, 500);
       }
       refreshTaskPanel(true);
     };
