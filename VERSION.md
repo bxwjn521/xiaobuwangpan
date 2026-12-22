@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1984
-基线提交：3e7b567（v1983）
+当前版本：v1985
+基线提交：b36239b（v1984）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1984 | （本提交） | 修复夸克分块下载速度显示 0 B/s / 乱跳：根因是 `app/quark_dl.py` 的 `_fetch()` 用 `httpx` 的 `r.iter_bytes(1MB)` 会缓满 1MB 才吐一次，慢速/突发连接下 `recv_bytes`/`inflight` 长时间不增长；`_run()` 每 0.8 秒按瞬时差值直接写库，单拍无增量就把速度写成 0，块完成时还会用旧速度再写一次。现 `_fetch()` 改用 `r.iter_raw()` 按网络实际到达字节实时累加 `recv_bytes`/`inflight`（进度/速度不等满 1MB）；新增 `_avg_speed()` 按最近 3 秒滑动窗口计算平均速度，单拍无增量不归零、连续 3 秒无数据才衰减到 0，块重试回退 `recv_bytes` 时重置窗口并沿用上一拍速度；`_run()` 采样改为调用 `_avg_speed()` 写入平滑速度。版本升 1.1.47。`app/quark_dl.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1985 | （本提交） | 刮削中心第 3 步左侧列表右键菜单新增「重新扫描」（位于「从此处开始批量匹配」上方）：重扫该作品对应文件夹并刷新季/集文件数据，保留 TMDB 匹配、编辑、跳过与勾选状态；分组头右键也支持重新扫描该分组下全部作品；展开后的季/目录树/文件节点不显示；`static/js/scrape.js` 抽出 `scRescanOne()`/`scRescanItems()` 供批量匹配弹窗「重新扫描」与左侧右键共用；`static/index.html` 更新 scrape.js 缓存版本号。版本升 1.1.48。`static/js/scrape.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1984 | b36239b | 修复夸克分块下载速度显示 0 B/s / 乱跳：根因是 `app/quark_dl.py` 的 `_fetch()` 用 `httpx` 的 `r.iter_bytes(1MB)` 会缓满 1MB 才吐一次，慢速/突发连接下 `recv_bytes`/`inflight` 长时间不增长；`_run()` 每 0.8 秒按瞬时差值直接写库，单拍无增量就把速度写成 0，块完成时还会用旧速度再写一次。现 `_fetch()` 改用 `r.iter_raw()` 按网络实际到达字节实时累加 `recv_bytes`/`inflight`（进度/速度不等满 1MB）；新增 `_avg_speed()` 按最近 3 秒滑动窗口计算平均速度，单拍无增量不归零、连续 3 秒无数据才衰减到 0，块重试回退 `recv_bytes` 时重置窗口并沿用上一拍速度；`_run()` 采样改为调用 `_avg_speed()` 写入平滑速度。版本升 1.1.47。`app/quark_dl.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1983 | 3e7b567 | 修复转存/电影任务详情左侧列表鼠标滚轮划不动：根因是 100ms 轮询下 `task.progress` 的 downloaded/progress/speed 一直变化，`loadTaskDetail` 的签名每拍都变，`renderTaskDetail()` 每拍执行 `box.innerHTML` 重建整个详情区（含左侧 `.tr-run-list`），滚轮目标节点被反复销毁、平滑滚动被中断并用旧 `runScroll` 回写位置；现详情只建一次骨架，保留 `#trRunList` 与 `#trLogPanel` 节点，头部内容不变不重绘；左侧列表新增 `trRunListStructSig` 结构签名（排除实时进度/速度数值，只保留过滤后下载项的 id/name/size），仅结构变化才重建并恢复滚动位置，仅进度变化时由 `trUpdateDlList` 原地更新 `.tr-dl-size`/`.tr-dl-speed`/`.tr-dl-pct` 文本与 running 状态；同一 run 保留日志面板，切换 run 时列表回顶部并重置日志面板。缓存版本 `transfer.js?v=20261222a1`。版本升 1.1.46。`static/js/transfer.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1982 | cf242c0 | 修复日期型综艺中文数字期号被误判为非正片过滤：`app/media_parser.py` 的日期综艺规则（`_DAILY_EXACT_RE`/`_DAILY_COMPACT_EXACT_RE`/`_DAILY_PART_SEP_RE`/`_DAILY_PART_COMPACT_RE`/`_DAILY_EPISODE_SEP_RE`/`_DAILY_EPISODE_COMPACT_RE`）期号由纯数字改为支持 `_CJK_NUM` 中文数字（如 `2026.12.12-第四十八期-4K.mkv` 识别为 20261212 正片），无日期综艺 `第四十八期` 也用 `_cjk_to_int` 解析期号并保持加更/花絮排除；`app/transfer.py` 的 `_variety_period()`、`_variety_part()`、`_variety_key_from_name()` 同步支持中文数字期号，重命名保留「第48期」并正确排序；补充 `media_parser` 回归自测（107 项全通过），特别企划/抢先逛/加更版等仍按原逻辑排除。版本升 1.1.45。`app/media_parser.py`、`app/transfer.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1981 | 43a7503 | 手动运行转存任务改为按点击顺序串行排队：`app/db.py` 给 transfer_tasks 增加 `queue_at` 入队时间（含迁移与字段白名单）；`app/queues.py` 新增 `start_manual_series()`，队列空闲时直接启动，已有任务在跑或已有排队任务时置为 queued 并按 `queue_at` 排序（不再抢占暂停前一个手动任务），重复点击不改变已有排队顺序；`app/routes/transfer.py` 的 `/tasks/{id}/run` 与新建任务 `run_now` 改走该入口，返回 `queued`；`app/transfer.py` 定时触发改用 `series_blocked()`、停止 queued 任务时置回 idle 并清队列，移除本地下载分支的旧手动抢占暂停；前端沿用已有「已加入队列」提示。版本升 1.1.44。`app/db.py`、`app/queues.py`、`app/transfer.py`、`app/routes/transfer.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |

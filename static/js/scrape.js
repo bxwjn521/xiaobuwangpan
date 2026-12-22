@@ -6,6 +6,7 @@ var SC = {
   draft: null,
   scanning: false,
   scanFound: 0,
+  rescanBusy: false,
   taskId: 0,
   task: null,
   items: [],
@@ -1451,11 +1452,33 @@ function scGroupFirstIndex(group) {
   return start;
 }
 
-function scLeftContextMenu(ev, startIdx) {
+function scLeftRescan(startIdx, group) {
+  if (group) {
+    var idxs = [];
+    (SC.draft.items || []).forEach(function (it, i) {
+      if (it && it.group === group) idxs.push(i);
+    });
+    if (!idxs.length) return;
+    if (SC.rescanBusy) {
+      showToast('正在重新扫描，请稍候', 'info');
+      return;
+    }
+    if (idxs.length > 1) showToast('正在重新扫描 ' + idxs.length + ' 部作品…', 'info', 1500);
+    scRescanItems(idxs);
+    return;
+  }
   if (startIdx == null || startIdx < 0 || !SC.draft.items[startIdx]) return;
+  scRescanItems([startIdx], {single: true});
+}
+
+function scLeftContextMenu(ev, startIdx, group) {
+  if (!group && (startIdx == null || startIdx < 0 || !SC.draft.items[startIdx])) return;
   ev.preventDefault();
   ev.stopPropagation();
   scCtxShow(ev.clientX, ev.clientY, [{
+    label: '重新扫描',
+    act: function () { scLeftRescan(startIdx, group); }
+  }, {
     label: '从此处开始批量匹配',
     act: function () { openBatchMatch(startIdx); }
   }]);
@@ -1537,11 +1560,149 @@ function scItemHasEpisode(it, cand) {
   return want.some(function (p) { return !!have[p]; });
 }
 
-/* 只重新扫描当前作品的文件夹，用于手动增删文件后刷新季集统计。
-   已选 TMDB 匹配、搜索缓存、跳过/元信息编辑等状态全部保留；
-   整个源目录的重扫仍走父弹窗的「重新扫描」。
+/* 只重新扫描单个作品的文件夹：扫描并合并，保留 TMDB 匹配、搜索缓存、
+   跳过/元信息编辑、勾选等状态，只替换扫描出来的文件/季集数据。
    条目路径若停在季目录（…/S01），改为扫描上一层作品目录，
    否则重扫只会得到名字叫 S01 的单季条目。 */
+function scRescanOne(it) {
+  return new Promise(function (resolve, reject) {
+    if (!it || !it.path) {
+      reject(new Error('当前项目没有可扫描的路径'));
+      return;
+    }
+    var d = SC.draft || {};
+    var isLocal = d.source_type !== 'cloud';
+    var scanPath = it.path;
+    var wentUp = false;
+    if (isLocal && scIsSeasonDirName(it.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop())) {
+      var up = scParentDir(it.path);
+      if (up) { scanPath = up; wentUp = true; }
+    }
+    var payload = !isLocal
+      ? {source_type: 'cloud', drive: d.drive || '',
+         source_id: it.file_id || d.source_id || '0',
+         source_path: it.path, kind: it.kind || 'auto',
+         category: it.kind || ''}
+      : {path: scanPath, kind: it.kind || 'auto', category: it.kind || ''};
+    var got = null, errMsg = '';
+    fetch(SC_API + '/scan', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    }).then(function (r) {
+      if (!r.ok || !r.body) throw new Error('扫描请求失败');
+      var reader = r.body.getReader();
+      var dec = new TextDecoder();
+      var buf = '';
+      function pump() {
+        return reader.read().then(function (res) {
+          if (res.done) return;
+          buf += dec.decode(res.value, {stream: true});
+          var lines = buf.split('\n');
+          buf = lines.pop();
+          lines.forEach(function (line) {
+            if (!line.trim()) return;
+            var ev;
+            try { ev = JSON.parse(line); } catch (e) { return; }
+            if (ev.event === 'item' && ev.item) {
+              if (String(ev.item.path) === String(scanPath)) {
+                got = ev.item;
+              } else if (!got && scItemHasEpisode(it, ev.item)) {
+                // 上溯到作品目录扫描时，认回包含原有分集文件的那一部
+                got = ev.item;
+              }
+            } else if (ev.event === 'error') {
+              errMsg = ev.message || '扫描失败';
+            }
+          });
+          return pump();
+        });
+      }
+      return pump();
+    }).then(function () {
+      if (!got) throw new Error(errMsg || '没有扫描到视频文件');
+      var merged = got;
+      Object.keys(it).forEach(function (k) {
+        if (k.charAt(0) === '_' || k.indexOf('tmdb_') === 0
+            || k === 'poster_url' || k === 'selected'
+            || k === 'meta_override'
+            || (k === 'group' && it[k])) {
+          merged[k] = it[k];
+        }
+      });
+      merged.selected = true;
+      scRenumberItem(merged);
+      resolve({item: merged, wentUp: wentUp});
+    }).catch(reject);
+  });
+}
+
+/* 重新扫描一个或多个作品文件夹（左侧右键菜单用）。逐个顺序扫描，
+   更新对应条目并保留匹配/编辑/跳过/勾选状态。 */
+function scRescanItems(indices, opts) {
+  opts = opts || {};
+  if (SC.rescanBusy) {
+    showToast('正在重新扫描，请稍候', 'info');
+    return Promise.resolve(null);
+  }
+  var list = [];
+  var seen = {};
+  (indices || []).forEach(function (idx) {
+    if (seen[idx]) return;
+    if (!SC.draft || !SC.draft.items || !SC.draft.items[idx]) return;
+    seen[idx] = 1;
+    list.push(idx);
+  });
+  if (!list.length) return Promise.resolve(null);
+  SC.rescanBusy = true;
+  var okCount = 0, failCount = 0, episodes = 0, wentUpOnce = false;
+  var firstErr = '';
+  var chain = Promise.resolve();
+  list.forEach(function (idx) {
+    chain = chain.then(function () {
+      var it = SC.draft && SC.draft.items && SC.draft.items[idx];
+      if (!it) return;
+      return scRescanOne(it).then(function (res) {
+        SC.draft.items[idx] = res.item;
+        okCount++;
+        episodes += parseInt(res.item.episode_count || 0, 10) || 0;
+        if (res.wentUp) wentUpOnce = true;
+        // 同步第 3 步：左侧列表的季/集、顶部统计；选中的正是这一部时，
+        // 右侧「分集刮削信息」也要用新扫描结果重绘。
+        if (SC.selIdx === idx) scPaneRenderOnly();
+        renderLeftList();
+        scUpdateScanInfo();
+        scSeasonLoadState(res.item);
+        scDraftSchedule();
+        if (SC.batch) scBatchRender();
+      }).catch(function (e) {
+        failCount++;
+        if (!firstErr) {
+          var nm = (SC.draft.items[idx] && SC.draft.items[idx].name) || '';
+          firstErr = (nm ? nm + '：' : '') + e.message;
+        }
+      });
+    });
+  });
+  return chain.then(function () {
+    SC.rescanBusy = false;
+    var result = {ok: okCount, fail: failCount, episodes: episodes, error: firstErr};
+    if (opts.silent) return result;
+    if (okCount === 1 && failCount === 0 && opts.single) {
+      showToast('已重新扫描' + (wentUpOnce ? '整部作品' : '')
+        + '：共 ' + episodes + ' 集', 'success');
+    } else if (okCount && !failCount) {
+      showToast('已重新扫描 ' + okCount + ' 部：共 ' + episodes + ' 集', 'success');
+    } else if (okCount) {
+      showToast('已重新扫描 ' + okCount + ' 部，' + failCount + ' 部失败：' + firstErr, 'warning');
+    } else {
+      showToast('重新扫描失败：' + (firstErr || '没有扫描到视频文件'), 'danger');
+    }
+    return result;
+  });
+}
+
+/* 批量匹配弹窗里的「重新扫描」：只重扫当前作品并刷新弹窗 */
 function scBatchRescan() {
   var b = SC.batch, it = b ? scBatchItem() : null;
   if (!b || !it) return;
@@ -1551,79 +1712,16 @@ function scBatchRescan() {
   }
   var btn = $('scBatchRescan');
   if (btn) { btn.disabled = true; btn.textContent = '扫描中…'; }
-  var d = SC.draft || {};
-  var isLocal = d.source_type !== 'cloud';
-  var scanPath = it.path;
-  var wentUp = false;
-  if (isLocal && scIsSeasonDirName(it.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop())) {
-    var up = scParentDir(it.path);
-    if (up) { scanPath = up; wentUp = true; }
-  }
-  var payload = !isLocal
-    ? {source_type: 'cloud', drive: d.drive || '',
-       source_id: it.file_id || d.source_id || '0',
-       source_path: it.path, kind: it.kind || 'auto',
-       category: it.kind || ''}
-    : {path: scanPath, kind: it.kind || 'auto', category: it.kind || ''};
-  var got = null, errMsg = '';
-  fetch(SC_API + '/scan', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload)
-  }).then(function (r) {
-    if (!r.ok || !r.body) throw new Error('扫描请求失败');
-    var reader = r.body.getReader();
-    var dec = new TextDecoder();
-    var buf = '';
-    function pump() {
-      return reader.read().then(function (res) {
-        if (res.done) return;
-        buf += dec.decode(res.value, {stream: true});
-        var lines = buf.split('\n');
-        buf = lines.pop();
-        lines.forEach(function (line) {
-          if (!line.trim()) return;
-          var ev;
-          try { ev = JSON.parse(line); } catch (e) { return; }
-          if (ev.event === 'item' && ev.item) {
-            if (String(ev.item.path) === String(scanPath)) {
-              got = ev.item;
-            } else if (!got && scItemHasEpisode(it, ev.item)) {
-              // 上溯到作品目录扫描时，认回包含原有分集文件的那一部
-              got = ev.item;
-            }
-          } else if (ev.event === 'error') {
-            errMsg = ev.message || '扫描失败';
-          }
-        });
-        return pump();
-      });
-    }
-    return pump();
-  }).then(function () {
-    if (!got) throw new Error(errMsg || '没有扫描到视频文件');
-    var merged = got;
-    // 保留当前项目的匹配与编辑状态，只替换扫描出来的文件/季集数据
-    Object.keys(it).forEach(function (k) {
-      if (k.charAt(0) === '_' || k.indexOf('tmdb_') === 0
-          || k === 'poster_url' || k === 'selected'
-          || k === 'meta_override'
-          || (k === 'group' && it[k])) {
-        merged[k] = it[k];
-      }
-    });
-    merged.selected = true;
-    scRenumberItem(merged);
+  scRescanOne(it).then(function (res) {
+    var merged = res.item;
     SC.draft.items[b.order[b.idx]] = merged;
-    // 同步父弹窗（第 3 步）：左侧列表的季/集、顶部统计；选中的正是这一部时，
-    // 右侧「分集刮削信息」也要用新扫描结果重绘。
     if (SC.selIdx === b.order[b.idx]) scPaneRenderOnly();
     renderLeftList();
     scUpdateScanInfo();
     scBatchRender();
     scSeasonLoadState(merged);
     scDraftSchedule();
-    showToast('已重新扫描' + (wentUp ? '整部作品' : '')
+    showToast('已重新扫描' + (res.wentUp ? '整部作品' : '')
       + '：共 ' + (merged.episode_count || 0) + ' 集', 'success');
   }).catch(function (e) {
     showToast('重新扫描失败：' + e.message, 'danger');
@@ -5277,7 +5375,8 @@ function bindLeftList() {
   table.querySelectorAll('.sc-grp-head').forEach(function (h) {
     h.onclick = function () { toggleGroup(h.getAttribute('data-group')); };
     h.oncontextmenu = function (ev) {
-      scLeftContextMenu(ev, scGroupFirstIndex(h.getAttribute('data-group')));
+      var g = h.getAttribute('data-group');
+      scLeftContextMenu(ev, scGroupFirstIndex(g), g);
     };
   });
   table.querySelectorAll('.sc-tr[data-i]').forEach(function (row) {
