@@ -7280,30 +7280,63 @@ function trScrapeResultHtml(r){
   return '<div class="tr-scrape-result"><div class="tr-scrape-result-title">刮削结果</div>' + parts.join('') + '</div>';
 }
 
-function trDlListHtml(items){
-  var list = (items || []).filter(function(x){
+function trDlItemsFiltered(items){
+  return (items || []).filter(function(x){
     return x && x.status !== 'done' && x.status !== 'failed';
   }).slice(0, 20);
+}
+
+function trDlItemParts(x){
+  var pct = x.size > 0
+    ? Math.min(100, Math.round((x.downloaded || 0) * 100 / x.size))
+    : Math.round(x.progress || 0);
+  var sp = '';
+  if((x.speed || 0) > 0) sp = fmtSize(x.speed) + '/s';
+  else if(x.status === 'pending' || x.status === 'queueing') sp = '排队中';
+  else sp = '0 B/s';
+  var sizeTxt = '';
+  if((x.size || 0) > 0){
+    var got = Math.max(0, Math.min(Number(x.downloaded || 0), Number(x.size)));
+    sizeTxt = fmtSize(got) + ' / ' + fmtSize(x.size);
+  }
+  return {size: sizeTxt, speed: sp, pct: pct + '%'};
+}
+
+function trDlListHtml(items){
+  var list = trDlItemsFiltered(items);
   if(!list.length) return '';
   return '<div class="tr-dl-list">' + list.map(function(x){
-    var pct = x.size > 0
-      ? Math.min(100, Math.round((x.downloaded || 0) * 100 / x.size))
-      : Math.round(x.progress || 0);
-    var sp = '';
-    if((x.speed || 0) > 0) sp = fmtSize(x.speed) + '/s';
-    else if(x.status === 'pending' || x.status === 'queueing') sp = '排队中';
-    else sp = '0 B/s';
-    var sizeTxt = '';
-    if((x.size || 0) > 0){
-      var got = Math.max(0, Math.min(Number(x.downloaded || 0), Number(x.size)));
-      sizeTxt = fmtSize(got) + ' / ' + fmtSize(x.size);
-    }
-    return '<div class="tr-dl-item' + (x.status === 'running' ? ' running' : '') + '">'
+    var p = trDlItemParts(x);
+    return '<div class="tr-dl-item' + (x.status === 'running' ? ' running' : '') + '" data-dl-id="' + esc(String(x.id == null ? '' : x.id)) + '">'
       + '<span class="tr-dl-name" title="' + esc(x.name) + '">' + esc(x.name) + '</span>'
-      + '<span class="tr-dl-size" title="已完成 / 总大小">' + esc(sizeTxt) + '</span>'
-      + '<span class="tr-dl-speed">' + esc(sp) + '</span>'
-      + '<span class="tr-dl-pct">' + pct + '%</span></div>';
+      + '<span class="tr-dl-size" title="已完成 / 总大小">' + esc(p.size) + '</span>'
+      + '<span class="tr-dl-speed">' + esc(p.speed) + '</span>'
+      + '<span class="tr-dl-pct">' + esc(p.pct) + '</span></div>';
   }).join('') + '</div>';
+}
+
+/* 只更新已渲染下载项的进度/速度/大小文本，不重建节点，避免打断左侧列表滚动 */
+function trUpdateDlList(root, items){
+  var list = trDlItemsFiltered(items);
+  var box = root ? root.querySelector('.tr-dl-list') : null;
+  if(!list.length) return !box;
+  if(!box) return false;
+  var nodes = box.querySelectorAll('.tr-dl-item');
+  if(nodes.length !== list.length) return false;
+  for(var i = 0; i < list.length; i++){
+    var x = list[i], el = nodes[i];
+    if(!el || el.getAttribute('data-dl-id') !== String(x.id == null ? '' : x.id)) return false;
+    var p = trDlItemParts(x);
+    var running = x.status === 'running';
+    if(el.classList.contains('running') !== running) el.classList.toggle('running', running);
+    var sz = el.querySelector('.tr-dl-size');
+    var sp = el.querySelector('.tr-dl-speed');
+    var pc = el.querySelector('.tr-dl-pct');
+    if(sz) sz.textContent = p.size;
+    if(sp) sp.textContent = p.speed;
+    if(pc) pc.textContent = p.pct;
+  }
+  return true;
 }
 
 function trMergeRunHtml(r){
@@ -7319,6 +7352,46 @@ function trMergeRunHtml(r){
     + '>音轨合并：' + esc(txt) + (extra ? ' · ' + esc(zhText(extra)) : '') + '</div>';
 }
 
+function trRunListHtml(d){
+  var t = d.task || {};
+  var runs = d.runs || [];
+  if(!runs.length) return '<div class="tr-log-empty">暂无运行记录</div>';
+  var html = '';
+  runs.forEach(function(r){
+    var dur = r.finished_at ? Math.max(0, Math.round(r.finished_at - r.started_at)) + 's' : '';
+    html += '<div class="tr-run-row' + (r.id === d.runId ? ' active' : '') + '" data-run-id="' + r.id + '">'
+      + '<div class="tr-run-top"><span>' + esc(trTime(r.started_at)) + '</span>' + (r.id === d.runId ? '<span class="tr-badge ' + (r.status === 'done' ? 'idle' : r.status === 'failed' ? 'exp' : r.status === 'downloading' ? 'dl' : 'run') + '">' + esc(trRunStatus(r.status)) + '</span>' : '') + '</div>'
+      + '<div class="tr-run-sum">触发：' + esc(r.trigger || 'manual') + ' · 命中 ' + (r.matched || 0) + ' · 转存 ' + (r.saved || 0) + ' · 跳过 ' + (r.skipped || 0) + ' · 下载 ' + (r.downloaded || 0) + (dur ? ' · ' + dur : '') + '</div>'
+      + (r.id === d.runId && r.status === 'downloading' && t.progress ? trDlListHtml(t.progress.items) : '')
+      + (r.id === d.runId ? trScrapeResultHtml(r) : '')
+      + (r.id === d.runId ? trMergeRunHtml(r) : '')
+      + (r.media_status ? '<div class="tr-run-sum">媒体库：' + esc(r.media_status === 'done' ? '刷新完成' : r.media_status === 'failed' ? '刷新失败' : r.media_status) + (r.media_error ? ' · ' + esc(zhText(r.media_error)) : '') + '</div>' : '')
+      + (r.error ? '<div class="tr-run-err">' + esc(zhText(r.error)) + '</div>' : '') + '</div>';
+  });
+  return html;
+}
+
+/* 左侧列表结构签名：不包含下载进度/速度等实时数值，只有结构变化才重建列表 */
+function trRunListStructSig(d){
+  var runs = (d.runs || []).map(function(r){
+    var cur = (r.id === d.runId);
+    return [r.id, r.status, r.trigger, r.started_at, r.finished_at,
+      r.matched, r.saved, r.skipped, r.downloaded,
+      r.media_status || '', r.media_error || '', r.error || '',
+      cur ? (r.scrape_json == null ? '' : r.scrape_json) : '',
+      cur ? (r.scrape_status || '') : '', cur ? (r.scrape_error || '') : '',
+      cur ? (r.merge_status || '') : '', cur ? (r.merge_skip || '') : '', cur ? (r.merge_error || '') : ''];
+  });
+  var t = d.task || {};
+  var dl = [];
+  if(t.progress && t.progress.items){
+    dl = trDlItemsFiltered(t.progress.items).map(function(x){
+      return [x.id, x.name || '', Number(x.size || 0)];
+    });
+  }
+  return JSON.stringify([d.kind, d.runId, runs, dl]);
+}
+
 function renderTaskDetail(){
   var d = TR.detail;
   if(!d) return;
@@ -7326,40 +7399,56 @@ function renderTaskDetail(){
   var box = $('transferBody');
   if(!box) return;
   box.classList.remove('tr-list-mode');
-  var runs = d.runs || [];
-  var html = '<div class="tr-detail-head"><div style="min-width:0">'
+
+  // 骨架只建一次：保留 .tr-run-list 和日志面板节点，避免 100ms 轮询重建 DOM 打断左侧滚动
+  var headEl = box.querySelector('#trDetailHead');
+  var runListEl = box.querySelector('#trRunList');
+  var logPanel = box.querySelector('#trLogPanel');
+  if(!headEl || !runListEl || !logPanel){
+    box.innerHTML = '<div class="tr-detail-head" id="trDetailHead"></div>'
+      + '<div class="tr-detail-grid"><div class="tr-run-list" id="trRunList"></div>'
+      + '<div class="tr-log-panel" id="trLogPanel"></div></div>';
+    headEl = box.querySelector('#trDetailHead');
+    runListEl = box.querySelector('#trRunList');
+    logPanel = box.querySelector('#trLogPanel');
+  }
+
+  var headHtml = '<div style="min-width:0">'
     + '<div class="tr-detail-title">' + esc(t.name || ('任务 #' + d.taskId)) + '</div>'
     + '<div class="tr-detail-meta">' + esc(trDriveName(t.drive)) + ((d.kind === 'movie') ? ' · 电影任务' : (' · 来源 ' + esc(t.source_folder_path || t.source_folder_name || '根目录') + (t.recursive ? '（递归）' : ''))) + (t.unzip_enabled ? ' · 自动解压 ZIP' : '') + '<br>云端：' + esc(trCloudPath(t)) + '<br>本地：' + esc(trLocalPath(t)) + (t.media_library_name ? '<br>媒体库：' + esc(t.media_library_name) : '') + (t.merge_enabled ? '<br>音轨合并：' + (t.merge_role === 'sub' ? '副音轨 · 配对主任务 #' + esc(String(t.merge_pair_task_id || '')) : '主画面主音轨 · 临时文件写入最终目录隐藏子目录，完成后自动删除') : '') + '</div>'
     + '</div><div class="tr-detail-actions">' + (d.kind === 'movie' ? trMovieStatusBadge(t) : trStatusBadge(t))
     + (t.last_error ? '<span class="tr-badge exp" title="' + esc(t.last_error) + '">' + esc(zhText(t.last_error || '').slice(0, 40)) + '</span>' : '')
-    + '</div></div>';
-  html += '<div class="tr-detail-grid"><div class="tr-run-list">';
-  if(!runs.length){ html += '<div class="tr-log-empty">暂无运行记录</div>'; }
-  else {
-    runs.forEach(function(r){
-      var dur = r.finished_at ? Math.max(0, Math.round(r.finished_at - r.started_at)) + 's' : '';
-      html += '<div class="tr-run-row' + (r.id === d.runId ? ' active' : '') + '" data-run-id="' + r.id + '">'
-        + '<div class="tr-run-top"><span>' + esc(trTime(r.started_at)) + '</span>' + (r.id === d.runId ? '<span class="tr-badge ' + (r.status === 'done' ? 'idle' : r.status === 'failed' ? 'exp' : r.status === 'downloading' ? 'dl' : 'run') + '">' + esc(trRunStatus(r.status)) + '</span>' : '') + '</div>'
-        + '<div class="tr-run-sum">触发：' + esc(r.trigger || 'manual') + ' · 命中 ' + (r.matched || 0) + ' · 转存 ' + (r.saved || 0) + ' · 跳过 ' + (r.skipped || 0) + ' · 下载 ' + (r.downloaded || 0) + (dur ? ' · ' + dur : '') + '</div>'
-        + (r.id === d.runId && r.status === 'downloading' && t.progress ? trDlListHtml(t.progress.items) : '')
-        + (r.id === d.runId ? trScrapeResultHtml(r) : '')
-        + (r.id === d.runId ? trMergeRunHtml(r) : '')
-        + (r.media_status ? '<div class="tr-run-sum">媒体库：' + esc(r.media_status === 'done' ? '刷新完成' : r.media_status === 'failed' ? '刷新失败' : r.media_status) + (r.media_error ? ' · ' + esc(zhText(r.media_error)) : '') + '</div>' : '')
-        + (r.error ? '<div class="tr-run-err">' + esc(zhText(r.error)) + '</div>' : '') + '</div>';
-    });
+    + '</div>';
+  if(d._headHtml !== headHtml){
+    d._headHtml = headHtml;
+    headEl.innerHTML = headHtml;
   }
-  html += '</div><div class="tr-log-panel" id="trLogPanel" data-run="' + (d.runId || '') + '"></div></div>';
-  // 100ms 重绘时保留同一个 run 的日志面板，避免滚动位置和已选中的文字被清掉
-  var oldPanel = $('trLogPanel');
-  var keepPanel = (oldPanel && oldPanel.getAttribute('data-run') === String(d.runId || ''))
-    ? oldPanel : null;
-  if(keepPanel && keepPanel.parentNode) keepPanel.parentNode.removeChild(keepPanel);
-  box.innerHTML = html;
-  var newPanel = $('trLogPanel');
-  if(keepPanel && newPanel && newPanel.parentNode){
-    newPanel.parentNode.replaceChild(keepPanel, newPanel);
+
+  // 左侧运行记录：实时进度/速度只原地更新文本；结构变化才重建并恢复滚动位置
+  var listSig = trRunListStructSig(d);
+  if(d._listSig !== listSig || !runListEl.firstChild){
+    d._listSig = listSig;
+    runListEl.innerHTML = trRunListHtml(d);
+    if(d.runScroll != null) runListEl.scrollTop = d.runScroll;
+  } else {
+    var curRun = (d.runs || []).filter(function(x){ return x.id === d.runId; })[0];
+    if(curRun && curRun.status === 'downloading' && t.progress){
+      if(!trUpdateDlList(runListEl, t.progress.items)){
+        runListEl.innerHTML = trRunListHtml(d);
+        if(d.runScroll != null) runListEl.scrollTop = d.runScroll;
+      }
+    }
   }
-  var _selRun = (runs || []).filter(function(x){ return x.id === d.runId; })[0];
+
+  // 日志面板：同一个 run 保留原节点与内容，避免滚动位置和已选中的文字被清掉
+  var runKey = String(d.runId || '');
+  if(logPanel.getAttribute('data-run') !== runKey || !logPanel.firstChild){
+    logPanel.setAttribute('data-run', runKey);
+    logPanel.innerHTML = '';
+    renderLogPanel();
+  }
+
+  var _selRun = (d.runs || []).filter(function(x){ return x.id === d.runId; })[0];
   if(_selRun && _selRun.media_status === 'failed' && d._mediaToastRun !== _selRun.id){
     d._mediaToastRun = _selRun.id;
     showToast('飞牛媒体库刷新失败：' + zhText(_selRun.media_error || ''), 'warning', 6000);
@@ -7390,7 +7479,7 @@ function renderTaskDetail(){
     };
     d._footReady = true;
   }
-  // 用事件委托绑定运行记录行，DOM 每 100ms 重建也不影响点击
+  // 用事件委托绑定运行记录行，列表节点复用也不影响点击
   box.onclick = function(ev){
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-run-id]') : null;
     if(!el) return;
@@ -7404,7 +7493,6 @@ function renderTaskDetail(){
     renderTaskDetail();
     loadRunLogs(true);
   };
-  if(!keepPanel) renderLogPanel();
 }
 
 function renderLogPanel(){
