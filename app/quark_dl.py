@@ -29,6 +29,7 @@ MAX_RETRY = 3                  # 单块重试次数
 MAX_CONNECTIONS = 40           # 所有夸克任务合计的并发 HTTP 请求上限
 READ_TIMEOUT = 15              # 单次等待数据的最长秒数（超时即重试换连接）
 CHUNK_TIMEOUT = 300            # 单块最长下载秒数，防止慢连接一直拖着
+SPEED_WINDOW = 3.0             # 速度滑动窗口（秒），避免单拍 0/突发造成网速乱跳
 BITMAP_SUFFIX = ".qdl.json"
 
 _log = logging.getLogger("quark_dl")
@@ -62,6 +63,8 @@ class _Job:
         self.client = None
         self.done_bytes = 0
         self.speed = 0.0
+        # 最近几次 (时间, recv_bytes) 采样，用于滑动窗口计算平滑速度
+        self.speed_hist = []
         # 实时接收字节（含正在下载的块），速度按它采样，不能按「块完成」跳增算
         self.recv_bytes = 0
         # 正在下载、尚未落盘的字节：进度 = done_bytes + inflight，
@@ -135,11 +138,12 @@ def _fetch(job: _Job, client: httpx.Client, s: int, e: int) -> bytes:
             h["Accept-Encoding"] = "identity"
             h["Connection"] = "close"   # 每块新建连接，避免复用被 CDN 挂起的旧连接
             buf = bytearray()
-            # 流式读取：按实际收到的字节累计速度，避免 64MB 块集中完成时虚高
+            # 按网络实际到达的原始字节读取：iter_bytes(1MB) 会缓满 1MB 才吐一次，
+            # 慢速/突发连接下会造成速度和进度长时间不动，再用单拍差值算速度就会闪成 0
             with client.stream("GET", job.url, headers=h) as r:
                 if r.status_code not in (200, 206):
                     raise RuntimeError(f"HTTP {r.status_code}")
-                for chunk in r.iter_bytes(1 << 20):
+                for chunk in r.iter_raw():
                     if job.stop.is_set():
                         raise RuntimeError("cancelled")
                     buf += chunk
@@ -167,6 +171,30 @@ def _fetch(job: _Job, client: httpx.Client, s: int, e: int) -> bytes:
         finally:
             _conn_sem.release()
     raise RuntimeError(f"分块 {s}-{e} 下载失败: {last}")
+
+
+def _avg_speed(job, now: float, rb: int) -> int:
+    """按最近 SPEED_WINDOW 秒的接收字节增量算平均速度。
+
+    - 单拍没有增量不会立刻归零，窗口内连续无数据才会衰减到 0；
+    - 块重试回退 recv_bytes 时重置窗口，并沿用上一拍速度，避免瞬间闪 0。
+    """
+    hist = job.speed_hist
+    if not hist:
+        hist.append((now, rb))
+        return 0
+    if rb < hist[-1][1]:
+        hist[:] = [(now, rb)]
+        return int(job.speed or 0)
+    hist.append((now, rb))
+    cutoff = now - SPEED_WINDOW
+    while len(hist) > 2 and hist[1][0] <= cutoff:
+        hist.pop(0)
+    t0, b0 = hist[0]
+    dt = now - t0
+    if dt <= 0:
+        return int(job.speed or 0)
+    return max(0, int((rb - b0) / dt))
 
 
 def _run(job: _Job):
@@ -205,7 +233,7 @@ def _run(job: _Job):
         next_i = 0
         last_t = time.time()
         with job.recv_lock:
-            last_b = job.recv_bytes
+            job.speed_hist = [(last_t, job.recv_bytes)]
 
         def submit_until():
             nonlocal next_i
@@ -240,14 +268,14 @@ def _run(job: _Job):
                     with job.recv_lock:
                         live = job.done_bytes + job.inflight
                     _safe(job.on_progress, live, job.speed)
-                # 速度按「实际接收字节」每秒采样一次（即使这一秒没有块完成）
+                # 速度按「实际接收字节」定时采样（即使这一秒没有块完成）
                 now = time.time()
                 if now - last_t >= 0.8:
                     with job.recv_lock:
                         rb = job.recv_bytes
                         live = job.done_bytes + job.inflight
-                    job.speed = max(0.0, (rb - last_b) / (now - last_t))
-                    last_t, last_b = now, rb
+                    job.speed = _avg_speed(job, now, rb)
+                    last_t = now
                     _safe(job.on_progress, live, job.speed)
                 submit_until()
         finally:
