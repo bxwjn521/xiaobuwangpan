@@ -411,6 +411,7 @@ CREATE TABLE IF NOT EXISTS transfer_tasks (
     last_cron_key     TEXT DEFAULT '',
     enabled           INTEGER DEFAULT 1,
     status            TEXT DEFAULT 'idle',
+    queue_at          REAL DEFAULT 0,
     last_run_at       REAL,
     last_finish_at    REAL,
     last_error        TEXT,
@@ -1059,6 +1060,7 @@ _MIGRATIONS = [
     ("transfer_tasks", "force_exclude_ids", "TEXT DEFAULT '[]'"),
     ("transfer_tasks", "rename_overrides", "TEXT DEFAULT '{}'"),
     ("transfer_tasks", "merge_pick", "TEXT DEFAULT 'best'"),
+    ("transfer_tasks", "queue_at", "REAL DEFAULT 0"),
     ("download_tasks", "origin", "TEXT DEFAULT ''"),
     # 视频站任务：过滤 / 重命名 / 媒体库刷新
     ("caiji_tasks", "filter_json", "TEXT DEFAULT '{}'"),
@@ -4464,7 +4466,7 @@ _TRANSFER_FIELDS = {
     "scrape_tmdb_title", "scrape_tmdb_year", "scrape_tmdb_poster",
     "scrape_overwrite", "scrape_thumb", "scrape_meta_id",
     "scrape_trace", "scrape_trace_count", "scrape_season",
-    "enabled", "status",
+    "enabled", "status", "queue_at",
     "last_run_at", "last_finish_at", "last_error", "last_error_kind",
 }
 

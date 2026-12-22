@@ -181,10 +181,11 @@ def create_task(body: dict):
         db.replace_merge_sources(tid, sources)
         db.name_history_touch("transfer_name", fields.get("name") or "")
         if body.get("run_now"):
-            # 与 /run 一致：先抢占队列，避免绕过串行直接再起一个
+            # 与 /run 一致：空闲立即运行，队列忙则按点击顺序排队
             from .. import queues
-            queues.set_manual("series", tid)
-            transfer.run_now(tid)
+            res = queues.start_manual_series(tid)
+            return {"ok": True, "id": tid, "queued": bool(res.get("queued")),
+                    "run_id": res.get("run_id")}
         return {"ok": True, "id": tid}
     except Exception as e:
         raise _err(e)
@@ -267,9 +268,9 @@ def run_task(task_id: int):
                                          "message": "任务不存在"})
     try:
         from .. import queues
-        queues.set_manual("series", task_id)
-        rid = transfer.run_now(task_id)
-        return {"ok": True, "run_id": rid}
+        res = queues.start_manual_series(task_id)
+        return {"ok": True, "run_id": res.get("run_id"),
+                "queued": bool(res.get("queued"))}
     except Exception as e:
         raise _err(e)
 

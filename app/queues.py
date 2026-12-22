@@ -1,13 +1,15 @@
 """转存任务队列调度：剧集任务、电影任务各一条串行队列。
 
 - 两条队列互不影响，可以同时各跑一个任务
-- 同一条队列内按创建时间正序（先建先跑），任务完整结束才跑下一个
-- 手动运行在后续版本支持抢占；当前先按队列排队
+- 同一条队列内按入队顺序（手动点击运行的先后 / 定时触发的先后）串行，
+  任务完整结束才跑下一个
+- 手动运行不再抢占：队列忙或已有排队任务时进入 queued 排队
 """
 from __future__ import annotations
 
 import json
 import threading
+import time
 import traceback
 
 from . import aria2, db
@@ -233,9 +235,10 @@ def _sort_key(t):
 
 
 def next_queued_series():
-    rows = [t for t in db.list_transfer_tasks()
-            if _status(t) == "queued" and int(t.get("enabled") or 0)]
-    rows.sort(key=_sort_key)
+    rows = [t for t in db.list_transfer_tasks() if _status(t) == "queued"]
+    rows.sort(key=lambda t: (
+        float(t.get("queue_at") or 0) or float(t.get("created_at") or 0),
+        int(t.get("id") or 0)))
     return rows[0] if rows else None
 
 
@@ -290,9 +293,70 @@ def notify():
 
 
 def enqueue_series(task_id: int, trigger: str = "manual"):
-    _pending_trigger[int(task_id)] = trigger or "manual"
-    db.update_transfer_task(task_id, status="queued")
+    task_id = int(task_id)
+    _pending_trigger[task_id] = trigger or "manual"
+    cur = db.get_transfer_task(task_id) or {}
+    fields = {"status": "queued"}
+    # 已在排队中的任务保留第一次入队的时间，避免重复入队把它挪到队尾
+    if _status(cur) != "queued" or not float(cur.get("queue_at") or 0):
+        fields["queue_at"] = time.time()
+    db.update_transfer_task(task_id, **fields)
     notify()
+
+
+def _other_series_active(task_id: int) -> bool:
+    """除自身外是否还有占用剧集队列的任务（运行中 / 排队中 / 用户手动暂停）。"""
+    for t in db.list_transfer_tasks():
+        if int(t.get("id") or 0) == int(task_id):
+            continue
+        st = _status(t)
+        if st in ("running", "downloading"):
+            return True
+        if st == "queued":
+            return True
+        if st == "paused" and ("series", int(t["id"])) not in _paused:
+            return True
+    return False
+
+
+def series_blocked() -> bool:
+    """剧集队列是否已有任务在跑或排在前面。"""
+    if series_busy():
+        return True
+    return bool([t for t in db.list_transfer_tasks()
+                 if _status(t) == "queued"])
+
+
+def start_manual_series(task_id: int) -> dict:
+    """手动运行一条剧集/综艺任务：空闲则立即开始，否则按点击顺序排队。"""
+    from . import transfer
+    task_id = int(task_id)
+    with _lock:
+        t = db.get_transfer_task(task_id)
+        if not t:
+            raise ValueError("任务不存在")
+        st = _status(t)
+        if st in ("running", "downloading"):
+            raise RuntimeError("任务正在运行或等待下载，请稍后再试")
+        if st == "queued":
+            _pending_trigger[task_id] = "manual"
+            return {"queued": True, "run_id": None}
+        if _other_series_active(task_id):
+            if st == "paused":
+                # 暂停中的旧运行先停掉清理，轮到它时按定时/手动运行重新开始
+                try:
+                    transfer.stop_run(task_id)
+                except Exception:
+                    traceback.print_exc()
+            _pending_trigger[task_id] = "manual"
+            db.update_transfer_task(task_id, status="queued",
+                                    queue_at=time.time())
+            print(f"[queue] enqueue manual series#{task_id}", flush=True)
+            notify()
+            return {"queued": True, "run_id": None}
+        # 队列空闲：直接开始。paused 的重开逻辑由 run_now 自己处理
+        rid = transfer.run_now(task_id, trigger="manual")
+        return {"queued": False, "run_id": rid}
 
 
 def enqueue_movie(task_id: int):

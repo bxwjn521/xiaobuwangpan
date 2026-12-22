@@ -484,6 +484,14 @@ def stop_run(task_id: int) -> bool:
     t = db.get_transfer_task(task_id)
     if not t:
         return False
+    if (t.get("status") or "") == "queued":
+        db.update_transfer_task(task_id, status="idle", queue_at=0)
+        try:
+            from . import queues
+            queues.forget("series", task_id)
+        except Exception:
+            pass
+        return True
     runs = [r for r in db.list_transfer_runs(task_id, 20)
             if (r.get("status") or "") in ("running", "downloading")]
     touched = False
@@ -669,7 +677,7 @@ def _run_due_tasks(due, key):
                 db.finish_transfer_run(rid, "skipped")
                 continue
             from . import queues
-            if queues.series_busy():
+            if queues.series_blocked():
                 db.update_transfer_task(cur["id"], last_error=None,
                                         last_error_kind=None)
                 queues.enqueue_series(cur["id"], trigger="cron")
@@ -3119,17 +3127,10 @@ def _execute_movie_sync(task_id: int, run_id: int):
                                matched=len(matched), saved=len(renamed),
                                skipped=0, downloaded=0,
                                download_tasks=json.dumps(task_ids))
-        _paused_by_manual = False
-        try:
-            from . import queues
-            if queues.manual_waiting("series") and not queues.is_manual("series", task_id):
-                _paused_by_manual = queues.pause_task_downloads("series", task_id)
-        except Exception:
-            _paused_by_manual = False
         _log(run_id, task_id, "info", "download",
              f"已创建下载任务 {len(task_ids)} 条，文件 {res.get('files', len(nodes))} 个",
              {"task_ids": task_ids})
-        db.update_transfer_task(task_id, status=("paused" if _paused_by_manual else "downloading"))
+        db.update_transfer_task(task_id, status="downloading")
         db.create_transfer_watch(task_id, run_id, task_ids, local_target,
                                  task.get("media_library_guid") or "",
                                  task.get("media_library_name") or "")

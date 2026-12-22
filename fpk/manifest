@@ -1,5 +1,5 @@
 appname                    = xiaobu-wangpan
-version                    = 1.1.43
+version                    = 1.1.44
 display_name               = 小布网盘工具
 desc                       = 多网盘聚合管理：夸克 / 123 / 115 / 光鸭 / 百度 / 天翼 / 阿里云盘的文件浏览、搜索、上传下载、转存、分享、定时任务与网盘签到。
 platform                   = x86
