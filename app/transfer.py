@@ -23,7 +23,7 @@ from .adapters.base import AuthExpired, DriveError, ShareInvalid
 from .local_perm import probe_writable
 from .media_parser import (parse_media_name, rename_daily,
                            detect_language, quality_label, quality_rank,
-                           language_tag)
+                           language_tag, _cjk_to_int)
 from .registry import get_adapter
 
 DEFAULT_CRON = "0 8,18,20 * * *"
@@ -900,6 +900,7 @@ _VARIETY_DEFAULT_REPL = ("{task}-S{season:02d}E{episode:02d}-"
                          "{date}期-第{period}期{part}")
 _VARIETY_PART_ORDER = {"上": 0, "中": 1, "下": 2}
 _VARIETY_E_RE = re.compile(r"(?i)(?<![A-Za-z0-9])S\d{1,3}E(\d{1,5})(?!\d)")
+_VARIETY_PERIOD_NUM = r"(?:\d{1,4}|[零〇一二两三四五六七八九十百]{1,5})"
 
 
 def _variety_old_default_repl(tpl: str) -> bool:
@@ -937,9 +938,12 @@ def _variety_period(info, orig: str = ""):
     """
     s = str(orig or "")
     if s:
-        m = re.search(r"第\s*(\d{1,4})\s*期", s)
-        if not m:
-            m = re.search(r"(?<![\d.])(\d{1,4})\s*期", s)
+        m = re.search(r"第\s*(" + _VARIETY_PERIOD_NUM + r")\s*期", s)
+        if m:
+            v = _cjk_to_int(m.group(1))
+            if v is not None:
+                return int(v)
+        m = re.search(r"(?<![\d.])(\d{1,4})\s*期", s)
         return int(m.group(1)) if m else None
     per = getattr(info, "variety_period", None) if info is not None else None
     if per is not None:
@@ -961,7 +965,8 @@ def _variety_part(info, orig: str = "") -> str:
     part = str(getattr(info, "part", "") or "") if info is not None else ""
     if part in ("上", "中", "下"):
         return part
-    m = re.search(r"第\s*\d{1,4}\s*期\s*[（(\[【]?\s*([上中下])", orig or "")
+    m = re.search(r"第\s*" + _VARIETY_PERIOD_NUM
+                  + r"\s*期\s*[（(\[【]?\s*([上中下])", orig or "")
     if not m:
         m = re.search(r"期\s*[（(\[【]?\s*([上中下])", orig or "")
     return m.group(1) if m else ""
@@ -973,9 +978,9 @@ def _variety_key_from_name(name: str):
     date_ymd = _extract_date_ymd(nm)
     period = None
     part = ""
-    pm = re.search(r"第\s*(\d{1,4})\s*期(.*)$", nm)
+    pm = re.search(r"第\s*(" + _VARIETY_PERIOD_NUM + r")\s*期(.*)$", nm)
     if pm:
-        period = int(pm.group(1))
+        period = _cjk_to_int(pm.group(1))
         mp = re.match(r"[\s:：\-–—_.·]*[（(\[【]?\s*([上中下])",
                       pm.group(2) or "")
         if mp:

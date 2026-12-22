@@ -183,29 +183,29 @@ def quality_rank(name: str) -> int:
 
 _DAILY_EXACT_RE = re.compile(
     r"^(\d{4})[._-](\d{1,2})[._-](\d{1,2})"
-    r"(?:[._-]?(?:(?:第)?\s*\d{1,3}\s*)?期)?$")
+    r"(?:[._-]?(?:(?:第)?\s*" + _CJK_NUM + r"\s*)?期)?$")
 _DAILY_PREFIX_RE = re.compile(r"^(\d{4})[._-](\d{1,2})[._-](\d{1,2})(.*)$")
 # 紧凑日期：20261114 / 20261114期 / 20261120.第11期（综艺常见写法）
 _DAILY_COMPACT_EXACT_RE = re.compile(
     r"^(\d{4})(\d{2})(\d{2})"
-    r"(?:[._-]?(?:(?:第)?\s*\d{1,3}\s*)?期)?$")
+    r"(?:[._-]?(?:(?:第)?\s*" + _CJK_NUM + r"\s*)?期)?$")
 _DAILY_COMPACT_PREFIX_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})(.*)$")
-# 日期 + 第N期 + 上/中/下：20261120.第11期上
+# 日期 + 第N期 + 上/中/下：20261120.第11期上（期号兼容中文数字：第四十八期上）
 _DAILY_PART_SEP_RE = re.compile(
     r"^(\d{4})[._-](\d{1,2})[._-](\d{1,2})[._\-\s]*"
-    r"(?:第)?\s*\d{1,3}\s*期?\s*[._\-\s]*"
+    r"(?:第)?\s*" + _CJK_NUM + r"\s*期?\s*[._\-\s]*"
     r"[（(\[【]?\s*(上|中|下)\s*[）)\]】]?(.*)$")
 _DAILY_PART_COMPACT_RE = re.compile(
     r"^(\d{4})(\d{2})(\d{2})[._\-\s]*"
-    r"(?:第)?\s*\d{1,3}\s*期?\s*[._\-\s]*"
+    r"(?:第)?\s*" + _CJK_NUM + r"\s*期?\s*[._\-\s]*"
     r"[（(\[【]?\s*(上|中|下)\s*[）)\]】]?(.*)$")
-# 日期 + 第N期 + 副标题（正剧常见写法：2026-07-10 第12期：范丞丞…）
+# 日期 + 第N期 + 副标题（正剧常见写法：2026-07-10 第12期：范丞丞…；兼容中文期号）
 _DAILY_EPISODE_SEP_RE = re.compile(
     r"^(\d{4})[._-](\d{1,2})[._-](\d{1,2})[._\-\s]*"
-    r"(?:第\s*)?(\d{1,3})\s*期\s*(.*)$")
+    r"(?:第\s*)?(" + _CJK_NUM + r")\s*期\s*(.*)$")
 _DAILY_EPISODE_COMPACT_RE = re.compile(
     r"^(\d{4})(\d{2})(\d{2})[._\-\s]*"
-    r"(?:第\s*)?(\d{1,3})\s*期\s*(.*)$")
+    r"(?:第\s*)?(" + _CJK_NUM + r")\s*期\s*(.*)$")
 # 期号后紧跟这些词说明是加更/花絮/预告等非正片
 _DAILY_EXTRA_RE = re.compile(
     r"(?i)^[\s:：\-–—_.·、\"'“”‘’]*(?:[集篇部]\s*)?(?:"
@@ -463,10 +463,11 @@ def parse_media_name(name: str, kind: str = "auto", parents=None) -> MediaInfo:
             info.title = dp.group(4).lstrip("._- ") or None
             return info
 
-    # ---- 综艺「第N期」（无日期）：奔跑吧 第12期 / 第12期加更 ----
+    # ---- 综艺「第N期」（无日期）：奔跑吧 第12期 / 第48期加更 / 第四十八期 ----
     if kind == "variety":
-        pm = re.search(r"第\s*(\d{1,4})\s*期(.*)$", stem_daily)
-        if pm:
+        pm = re.search(r"第\s*(" + _CJK_NUM + r")\s*期(.*)$", stem_daily)
+        pm_period = _cjk_to_int(pm.group(1)) if pm else None
+        if pm and pm_period is not None:
             info.is_variety = True
             info.is_movie = False
             if _is_daily_extra(pm.group(2) or ""):
@@ -474,8 +475,8 @@ def parse_media_name(name: str, kind: str = "auto", parents=None) -> MediaInfo:
                 info.tags.append("variety_extra")
             else:
                 info.is_variety_episode = True
-                info.variety_period = int(pm.group(1))
-                info.episode = int(pm.group(1))
+                info.variety_period = pm_period
+                info.episode = pm_period
                 # 新综艺默认名会同时带 SxxEyy 和「第N期」：季号仍取 SxxEyy，
                 # 日期/期号/上中下保留，供刮削匹配 TMDB 与重命名使用
                 sm = re.search(
@@ -1039,6 +1040,21 @@ if __name__ == "__main__":
         ("variety", "2026-10-23 2160p.第7期(下).mp4",
          dict(is_daily=True, is_daily_episode=True, is_variety=True,
               is_variety_episode=True, part="下", date="20261023")),
+        # 中文数字期号：第四十八期 = 第48期，正片不能误判成花絮/非正片
+        ("variety", "2026.12.12-第四十八期-4K.mkv",
+         dict(is_daily=True, is_daily_episode=True, is_variety=True,
+              is_variety_episode=True, date="20261212")),
+        ("variety", "2026.12.12-第四十八期上-4K.mkv",
+         dict(is_daily=True, is_daily_episode=True, is_variety=True,
+              is_variety_episode=True, date="20261212", part="上")),
+        ("variety", "2026.12.13-第四十八期-加更版.mp4",
+         dict(is_daily=True, is_daily_episode=False, is_variety=True,
+              is_variety_episode=False)),
+        ("variety", "2026.12.20-特别企划.mp4",
+         dict(is_daily=True, is_daily_episode=False, is_variety=True,
+              is_variety_episode=False)),
+        ("variety", "奔跑吧 第四十八期加更.mp4",
+         dict(is_variety=True, is_variety_episode=False)),
         ("episode", "2026.06.09-第10期游戏纯享(1).mp4",
          dict(is_daily=False, is_variety=False, episode=10)),
         ("episode", "游戏纯享 第1集.mp4",
