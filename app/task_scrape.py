@@ -354,11 +354,23 @@ def _dir_seasons(names: list) -> dict:
     return out
 
 
+_EXPLICIT_SE_RE = re.compile(r"(?i)(?<![A-Za-z0-9])S(\d{1,3})E(\d{1,5})(?!\d)")
+
+
 def _parse_entry(name: str, season_hint=None, quality=True,
                  kind: str = "episode") -> dict:
     info = parse_media_name(name, kind=("variety" if kind == "variety"
                                         else "episode"))
     season = info.season if info.season is not None else season_hint
+    ep = int(info.episode) if info.episode is not None else None
+    if kind == "variety":
+        # 综艺逻辑名常同时带 SxxEyy 和「第N期」（如 S01E03-...-第2期上）；
+        # parse_media_name 在综艺模式下会用期号覆盖 episode（第2期 → 2），
+        # 导致 S01E03 被错当成 E02。文件名里已有明确 SxxEyy 时以它为准。
+        m = _EXPLICIT_SE_RE.search(name or "")
+        if m:
+            season = int(m.group(1))
+            ep = int(m.group(2))
     if season is None:
         season = 1
     aired = _aired_from_name(name)
@@ -368,7 +380,7 @@ def _parse_entry(name: str, season_hint=None, quality=True,
             aired = "%s-%s-%s" % (d[:4], d[4:6], d[6:8])
     return {
         "season": int(season),
-        "episode": int(info.episode) if info.episode is not None else None,
+        "episode": ep,
         "aired": aired,
         "title": info.title or "",
         "part": (getattr(info, "part", "") or "") if kind == "variety" else "",

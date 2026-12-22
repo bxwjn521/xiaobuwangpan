@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1979
-基线提交：ba007d5（v1978）
+当前版本：v1980
+基线提交：26fc0fd（v1979）
 
 ## 规则
 
@@ -15,7 +15,8 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
-| v1979 | （本提交） | 传输任务中心刷新间隔由 1 秒改为 0.5 秒：`static/js/taskpanel.js` 的 `tkStartTimer()` 轮询定时器与子标签切换后的定时器均从 `1000` 改为 `500`，任务列表的已下载/总大小、百分比、速度、进度条及展开子项统一按 0.5 秒刷新；缓存版本 `taskpanel.js?v=20261221t3`。版本升 1.1.42。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1980 | （本提交） | 修复综艺刮削分集把 SxxEyy 误判为「第N期」期号，导致同集重复：`app/task_scrape.py` 的 `_parse_entry()` 在综艺模式解析文件名时，`parse_media_name` 会用「第2期」覆盖 `S01E03`（episode=2）；现新增 `_EXPLICIT_SE_RE`，文件名已有明确 SxxEyy 时季集号以它为准，上/下分段与日期仍按综艺规则解析。修复后「哈哈哈哈哈·特别篇」第2期上由误判 S01E02 第1期下 恢复为 S01E03 第2期上，预览与刮削执行共用此函数。版本升 1.1.43。`app/task_scrape.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
+| v1979 | 26fc0fd | 传输任务中心刷新间隔由 1 秒改为 0.5 秒：`static/js/taskpanel.js` 的 `tkStartTimer()` 轮询定时器与子标签切换后的定时器均从 `1000` 改为 `500`，任务列表的已下载/总大小、百分比、速度、进度条及展开子项统一按 0.5 秒刷新；缓存版本 `taskpanel.js?v=20261221t3`。版本升 1.1.42。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1978 | ba007d5 | 「全部」标签页补回重试按钮：`static/js/taskpanel.js` 的 `taskRowHtml()` 在 `_tkFilter==="all"` 下对失败文件行显示「重试」，失败文件夹行显示「重试」（仅扫描失败已有补扫按钮时不重复），跨盘失败子项/文件夹行也显示「重试」；相关暂停/开始按钮对所有任务类型生效；缓存版本 `taskpanel.js?v=20261221t2`。版本升 1.1.41。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1977 | e65f49b | 任务中心「全部」标签页补回暂停/开始按钮：`static/js/taskpanel.js` 的 `taskRowHtml()` 在 `_tkFilter==="all"` 下，对下载/上传的文件任务行（running/queueing/pending/paused/retrying/hashing）以及有活动或暂停子任务的文件夹行显示「暂停」或「开始」按钮，再追加「删除」；跨盘标签保持不变；缓存版本 `taskpanel.js?v=20261221t1`。版本升 1.1.40。`static/js/taskpanel.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1976 | 7a8333a | 修复夸克分块下载任务显示「队列中」且速度为 0：`app/tasks.py` 的 `_download_view()` 原先对所有 `status=running` 且 gid 不在 aria2 active 集合的任务强制改成 `queueing` 并清零速度；夸克分块下载器的 gid 是 `qdl:<id>`，不在 aria2 列表里，导致实际在下载却显示队列中。现对 `qdl:` 前缀任务跳过 aria2 active 判定，保留 running 状态和分块下载器实时速度。版本升 1.1.39。`app/tasks.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
