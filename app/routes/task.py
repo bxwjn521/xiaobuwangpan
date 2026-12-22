@@ -226,7 +226,9 @@ def cross_create(body: dict):
             str(body.get("target_drive") or ""),
             str(body.get("target_parent_id") or "0"),
             str(body.get("target_parent_path") or ""),
-            str(body.get("conflict") or "skip"))
+            str(body.get("conflict") or "skip"),
+            local_dir=str(body.get("local_dir") or ""),
+            source_parent_path=str(body.get("source_parent_path") or ""))
     except ValueError as e:
         raise HTTPException(400, detail={"code": "bad_request",
                                          "message": str(e)})
@@ -252,6 +254,8 @@ def cross_scan(body: dict):
     conflict = str(body.get("conflict") or "skip")
     if conflict not in ("skip", "rename", "overwrite"):
         conflict = "skip"
+    local_dir = str(body.get("local_dir") or "").strip()
+    source_parent_path = str(body.get("source_parent_path") or "").strip()
 
     def gen():
         cancel = _th.Event()
@@ -319,7 +323,9 @@ def cross_scan(body: dict):
                     tid = cross_tasks.create_scanned_task(
                         name, source_drive, target_drive, target_parent_id,
                         target_parent_path, conflict, True,
-                        it.get("id"), files, reason=reason)
+                        it.get("id"), files, reason=reason,
+                        local_dir=local_dir,
+                        source_parent_path=source_parent_path)
                     ids.append(tid)
                     total_files += len(files)
                 else:
@@ -333,7 +339,8 @@ def cross_scan(body: dict):
                             "rel_path": name, "name": name,
                             "size": int(it.get("size") or 0),
                             "is_dir": False, "md5": md5, "sha1": sha1,
-                        }])
+                        }], local_dir=local_dir,
+                        source_parent_path=source_parent_path)
                     ids.append(tid)
                     total_files += 1
                 yield json.dumps({"event": "item", "item": idx,

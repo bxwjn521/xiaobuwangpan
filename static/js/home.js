@@ -5282,24 +5282,29 @@ function fmCrossTransfer(items){
   }
   pickOtherCloudDrive(s.drive, function(acc){
     if(!acc) return;
-    pickCloudDir(acc.id, function(id, path){
+    pickCloudDir(acc.id, function(id, path, localDir){
       fmAskConflict().then(function(conflict){
         if(!conflict) return;
         var list = items.map(function(it){
           return {id: it.id, name: it.name, size: it.size || 0,
                   is_dir: !!it.is_dir};
         });
+        var srcParentPath = (s.stack || []).slice(1).map(function(x){
+          return x && x.name ? x.name : '';
+        }).filter(Boolean).join('/');
         runCrossScan({
           source_drive: s.drive,
+          source_parent_path: srcParentPath,
           items: list,
           target_drive: acc.id,
           target_parent_id: id,
           target_parent_path: path,
+          local_dir: localDir || '',
           conflict: conflict
         }, list.length > 1 ? (list.length + ' 个任务') : (list[0] && list[0].name) || '');
         return;
       });
-    });
+    }, undefined, {localDir: true});
   });
 }
 

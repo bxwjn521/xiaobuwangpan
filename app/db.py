@@ -183,6 +183,8 @@ CREATE TABLE IF NOT EXISTS cross_tasks (
     conflict          TEXT DEFAULT 'skip',
     is_dir            INTEGER DEFAULT 0,
     source_file_id    TEXT DEFAULT '',
+    source_parent_path TEXT DEFAULT '',
+    local_dir         TEXT DEFAULT '',
     scanned           INTEGER DEFAULT 0,
     status            TEXT DEFAULT 'pending',
     files_total       INTEGER DEFAULT 0,
@@ -1085,6 +1087,8 @@ _MIGRATIONS = [
     ("movie_runs", "cross_status", "TEXT DEFAULT ''"),
     ("movie_runs", "cross_error", "TEXT DEFAULT ''"),
     ("cross_tasks", "source_file_id", "TEXT DEFAULT ''"),
+    ("cross_tasks", "source_parent_path", "TEXT DEFAULT ''"),
+    ("cross_tasks", "local_dir", "TEXT DEFAULT ''"),
     ("cross_tasks", "scanned", "INTEGER DEFAULT 0"),
     ("cross_tasks", "instant_ok", "INTEGER DEFAULT 1"),
     ("transfer_tasks", "other_instant_ok", "INTEGER DEFAULT 1"),
@@ -5435,7 +5439,8 @@ def download_tasks_finished(task_ids) -> dict:
 # ---------- 跨盘转存任务 ----------
 _CROSS_TASK_FIELDS = {
     "name", "source_drive", "target_drive", "target_parent_id",
-    "target_parent_path", "conflict", "is_dir", "source_file_id", "scanned",
+    "target_parent_path", "conflict", "is_dir", "source_file_id",
+    "source_parent_path", "local_dir", "scanned",
     "status", "files_total", "files_done",
     "files_failed", "files_skipped", "total_size", "done_size", "speed",
     "error", "created_at", "updated_at", "started_at", "finished_at",

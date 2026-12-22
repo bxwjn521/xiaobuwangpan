@@ -1,7 +1,7 @@
 # 版本记录
 
-当前版本：v1985
-基线提交：b36239b（v1984）
+当前版本：v1986
+基线提交：577d9ec（v1985）
 
 ## 规则
 
@@ -15,6 +15,7 @@
 
 | 版本 | 提交 | 说明 |
 |---|---|---|
+| v1986 | （本提交） | 跨盘转存新增「本地目录」优先上传：文件管理器跨盘转存的「选择转存目录」弹窗底部左侧新增勾选框「本地目录」（默认不勾选，悬浮提示说明用途；仅跨盘转存入口显示），勾选后点「选择当前目录」先弹出本地 NAS 目录选择弹窗，选完本地目录才继续冲突确认与任务创建；`app/db.py` 给 cross_tasks 表增加 `local_dir`/`source_parent_path` 字段（含迁移与字段白名单），本地目录随任务保存、删除任务时一并删除；`app/routes/task.py` 的 `/cross/scan` 与 `/cross/create` 透传这两个字段；`app/cross_tasks.py` 新增 `_find_local_source()`，哈希秒传未命中或目标盘不支持秒传时，优先按「本地目录 + 网盘完整路径」精确对应查找同名文件（路径多/少一级时去前导层自动对应，仍找不到回退本地目录全目录按文件名索引搜索），命中则直接用本地文件上传目标盘（不用来源盘 hash 预判，由上传器按本地文件计算），未命中才按原逻辑下载到缓存目录中转上传；`static/js/transfer.js` 的 `pickCloudDir()` 支持 `opts.localDir` 勾选框与本地目录选择回调，`static/js/home.js` 的 `fmCrossTransfer()` 传入本地目录和来源网盘当前路径并随扫描请求提交。缓存版本 `transfer.js?v=20261223a1`、`home.js?v=20261223a1`。版本升 1.1.49。`app/db.py`、`app/cross_tasks.py`、`app/routes/task.py`、`static/js/transfer.js`、`static/js/home.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1985 | （本提交） | 刮削中心第 3 步左侧列表右键菜单新增「重新扫描」（位于「从此处开始批量匹配」上方）：重扫该作品对应文件夹并刷新季/集文件数据，保留 TMDB 匹配、编辑、跳过与勾选状态；分组头右键也支持重新扫描该分组下全部作品；展开后的季/目录树/文件节点不显示；`static/js/scrape.js` 抽出 `scRescanOne()`/`scRescanItems()` 供批量匹配弹窗「重新扫描」与左侧右键共用；`static/index.html` 更新 scrape.js 缓存版本号。版本升 1.1.48。`static/js/scrape.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1984 | b36239b | 修复夸克分块下载速度显示 0 B/s / 乱跳：根因是 `app/quark_dl.py` 的 `_fetch()` 用 `httpx` 的 `r.iter_bytes(1MB)` 会缓满 1MB 才吐一次，慢速/突发连接下 `recv_bytes`/`inflight` 长时间不增长；`_run()` 每 0.8 秒按瞬时差值直接写库，单拍无增量就把速度写成 0，块完成时还会用旧速度再写一次。现 `_fetch()` 改用 `r.iter_raw()` 按网络实际到达字节实时累加 `recv_bytes`/`inflight`（进度/速度不等满 1MB）；新增 `_avg_speed()` 按最近 3 秒滑动窗口计算平均速度，单拍无增量不归零、连续 3 秒无数据才衰减到 0，块重试回退 `recv_bytes` 时重置窗口并沿用上一拍速度；`_run()` 采样改为调用 `_avg_speed()` 写入平滑速度。版本升 1.1.47。`app/quark_dl.py`、`VERSION`、`fpk/manifest`、`VERSION.md` |
 | v1983 | 3e7b567 | 修复转存/电影任务详情左侧列表鼠标滚轮划不动：根因是 100ms 轮询下 `task.progress` 的 downloaded/progress/speed 一直变化，`loadTaskDetail` 的签名每拍都变，`renderTaskDetail()` 每拍执行 `box.innerHTML` 重建整个详情区（含左侧 `.tr-run-list`），滚轮目标节点被反复销毁、平滑滚动被中断并用旧 `runScroll` 回写位置；现详情只建一次骨架，保留 `#trRunList` 与 `#trLogPanel` 节点，头部内容不变不重绘；左侧列表新增 `trRunListStructSig` 结构签名（排除实时进度/速度数值，只保留过滤后下载项的 id/name/size），仅结构变化才重建并恢复滚动位置，仅进度变化时由 `trUpdateDlList` 原地更新 `.tr-dl-size`/`.tr-dl-speed`/`.tr-dl-pct` 文本与 running 状态；同一 run 保留日志面板，切换 run 时列表回顶部并重置日志面板。缓存版本 `transfer.js?v=20261222a1`。版本升 1.1.46。`static/js/transfer.js`、`static/index.html`、`VERSION`、`fpk/manifest`、`VERSION.md` |

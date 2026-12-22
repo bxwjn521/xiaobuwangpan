@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import threading
@@ -184,6 +185,97 @@ def _hash_for(adapter, item, need_md5, need_sha1):
     return md5, sha1
 
 
+def _split_path_parts(value) -> list[str]:
+    raw = str(value or "").replace("\\", "/")
+    return [p for p in raw.split("/") if p and p not in (".", "..")]
+
+
+def _source_parts_for_file(task: dict, f: dict) -> list[str]:
+    """文件在来源网盘中的完整路径段（相对网盘根）。"""
+    parts = _split_path_parts(task.get("source_parent_path"))
+    name = str(f.get("name") or "")
+    if int(task.get("is_dir") or 0):
+        parts.extend(_split_path_parts(task.get("name")))
+        rel_parts = _split_path_parts(f.get("rel_path") or name)
+        if rel_parts:
+            parts.extend(rel_parts)
+        elif name:
+            parts.append(name)
+    elif name:
+        parts.append(name)
+    return parts
+
+
+def _local_name_index(root: Path, cache: dict) -> dict:
+    """所选本地目录的文件名索引（懒加载，全目录搜索兜底用）。"""
+    idx = cache.get("name_index")
+    if idx is not None:
+        return idx
+    idx = {}
+    try:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(d for d in dirnames
+                                 if not d.startswith("."))
+            base = Path(dirpath)
+            for fn in filenames:
+                if fn.startswith("."):
+                    continue
+                idx.setdefault(fn, []).append(base / fn)
+            if len(idx) > 200000:
+                break
+    except Exception:
+        pass
+    cache["name_index"] = idx
+    return idx
+
+
+def _find_local_source(task: dict, f: dict, local_dir: str, cache: dict):
+    """在所选本地目录查找同名文件。
+
+    顺序：本地目录 + 网盘完整路径精确对应 → 去掉网盘前导层（本地路径多/少
+    一级）继续对应 → 回退到本地目录下全目录按文件名搜索。
+    """
+    raw = str(local_dir or "").strip()
+    if not raw:
+        return None
+    try:
+        root = Path(raw)
+        if not root.is_dir():
+            return None
+    except Exception:
+        return None
+    full = _source_parts_for_file(task, f)
+    if not full:
+        return None
+    try:
+        cand = root.joinpath(*full)
+        if cand.is_file():
+            return cand
+        for i in range(1, len(full)):
+            cand = root.joinpath(*full[i:])
+            if cand.is_file():
+                return cand
+        matches = _local_name_index(root, cache).get(full[-1]) or []
+        if not matches:
+            return None
+        if len(matches) == 1:
+            return matches[0]
+
+        def _score(p: Path):
+            segs = p.parts
+            common = 0
+            for a, b in zip(reversed(segs), reversed(full)):
+                if a == b:
+                    common += 1
+                else:
+                    break
+            return (common, -abs(len(segs) - len(full)))
+
+        return sorted(matches, key=_score, reverse=True)[0]
+    except Exception:
+        return None
+
+
 def scan_folder(adapter, folder_id, name, need_md5=False, need_sha1=False,
                 should_cancel=None, on_progress=None, max_files=None,
                 max_dirs=None):
@@ -313,7 +405,7 @@ def scan_folder(adapter, folder_id, name, need_md5=False, need_sha1=False,
 
 def create_scanned_task(name, source_drive, target_drive, target_parent_id,
                         target_parent_path, conflict, is_dir, source_file_id,
-                        files, reason=""):
+                        files, reason="", local_dir="", source_parent_path=""):
     _files = list(files or [])
     _reason = str(reason or "").strip()
     tid = db.create_cross_task({
@@ -325,6 +417,8 @@ def create_scanned_task(name, source_drive, target_drive, target_parent_id,
         "conflict": conflict,
         "is_dir": 1 if is_dir else 0,
         "source_file_id": str(source_file_id or ""),
+        "source_parent_path": str(source_parent_path or "").strip(),
+        "local_dir": str(local_dir or "").strip(),
         # 先 scanned=0，明细写完与 scanned=1 在同一事务里提交
         "scanned": 0,
         # 一个文件都没扫到且有扫描错误：标失败，不能创建成 0 文件的成功任务
@@ -339,7 +433,8 @@ def create_scanned_task(name, source_drive, target_drive, target_parent_id,
 
 def create_tasks(source_drive: str, items: list, target_drive: str,
                  target_parent_id: str, target_parent_path: str,
-                 conflict: str) -> dict:
+                 conflict: str, local_dir: str = "",
+                 source_parent_path: str = "") -> dict:
     """为每个选中项创建一条任务；文件夹展开成文件明细。"""
     if not source_drive or not target_drive:
         raise ValueError("请选择目标网盘")
@@ -361,6 +456,8 @@ def create_tasks(source_drive: str, items: list, target_drive: str,
             "conflict": conflict,
             "is_dir": 1 if is_dir else 0,
             "source_file_id": str(it.get("id") or ""),
+            "source_parent_path": str(source_parent_path or "").strip(),
+            "local_dir": str(local_dir or "").strip(),
             "scanned": 0 if is_dir else 1,
             "status": "pending",
             "instant_ok": 1 if instant_supported(config.account_type(source_drive),
@@ -941,6 +1038,8 @@ def _run_task(task: dict):
 
     dir_cache = {}
     name_cache = {}
+    local_dir = str(task.get("local_dir") or "").strip()
+    local_cache = {}
     last_check = [0.0]
     cancelled = [False]
     # 建任务时已按能力表判定：不支持秒传就直接跳过第一阶段（不查 hash、不探测）
@@ -1139,39 +1238,73 @@ def _run_task(task: dict):
                 else:
                     _update_file(f["id"], probed=1, final_name=name)
 
-            # —— 中转：下载当前文件到本地缓存，再上传到目标盘 ——
-            _update_file(f["id"], status="running", mode="downloading",
-                         progress=0, speed=0, size_done=0, error=None,
-                         final_name=name)
+            # —— 中转：优先用本地同名文件直接上传；找不到再下载缓存后上传 ——
             db.update_cross_task(tid, speed=0)
             md5 = _norm_hash(f.get("md5"), 32)
             sha1 = _norm_hash(f.get("sha1"), 40)
-            cached = cache_root() / f"task_{tid}" / str(f["id"]) / _safe_name(name)
+            local_src = _find_local_source(task, f, local_dir, local_cache)
+            local_hit = local_src is not None
+            upload_size = size
+            upload_alias = None
+            if local_hit:
+                if str(local_src.name) != str(_safe_name(name)):
+                    # 目标文件名被冲突重命名：用符号链接以目标名指向本地文件
+                    # 上传，避免上传器按本地原名落盘；link 失败退回中转下载。
+                    try:
+                        alias_dir = (cache_root() / f"task_{tid}"
+                                     / str(f["id"]))
+                        alias_dir.mkdir(parents=True, exist_ok=True)
+                        upload_alias = alias_dir / _safe_name(name)
+                        if upload_alias.exists() or upload_alias.is_symlink():
+                            upload_alias.unlink()
+                        upload_alias.symlink_to(local_src)
+                    except Exception:
+                        upload_alias = None
+                        local_hit = False
+                if local_hit:
+                    try:
+                        upload_size = int(local_src.stat().st_size) or size
+                    except Exception:
+                        upload_size = size
+                    _update_file(f["id"], status="running", mode="relay",
+                                 total_size=size, progress=0, speed=0,
+                                 size_done=0, error=None, final_name=name)
+            if not local_hit:
+                _update_file(f["id"], status="running", mode="downloading",
+                             progress=0, speed=0, size_done=0, error=None,
+                             final_name=name)
+            cached = None
             state = {"t": time.time(), "bytes": 0, "total": 0}
 
             def _fc(_fid=f["id"]):
                 return should_cancel() or file_cancelled(_fid)
 
             try:
-                _download(src, str(f.get("source_file_id") or ""), cached,
-                          _fc, state, f["id"], tid, size)
-                if _fc():
-                    raise RuntimeError("__cancelled__")
-                _update_file(f["id"], mode="relay", total_size=size,
-                             speed=0, progress=0, size_done=0)
+                if local_hit:
+                    upload_src = upload_alias if upload_alias is not None else local_src
+                else:
+                    cached = (cache_root() / f"task_{tid}" / str(f["id"])
+                              / _safe_name(name))
+                    _download(src, str(f.get("source_file_id") or ""), cached,
+                              _fc, state, f["id"], tid, size)
+                    if _fc():
+                        raise RuntimeError("__cancelled__")
+                    upload_src = cached
+                    _update_file(f["id"], mode="relay", total_size=size,
+                                 speed=0, progress=0, size_done=0)
                 # 下载阶段的缓存速度清掉：上传阶段只展示上传速度
                 db.update_cross_task(tid, speed=0)
                 up = {"t": time.time(), "sent": 0, "last": 0, "by": 0}
                 instant_hit = [False]
 
-                def _on_prog(p, tot=None, _s=up, _fid=f["id"], _size=size):
+                def _on_prog(p, tot=None, _s=up, _fid=f["id"], _size=upload_size):
                     if instant_hit[0]:
                         return
                     # cloud189 回调 (已传字节, 总字节)，其余回调百分比
                     sent = int(p or 0) if tot else int(_size * float(p or 0) / 100.0)
                     _upload_tick(_s, sent, _fid, tid, _size)
 
-                def _on_bytes(n, _s=up, _fid=f["id"], _size=size):
+                def _on_bytes(n, _s=up, _fid=f["id"], _size=upload_size):
                     if instant_hit[0]:
                         return
                     _n = int(n or 0)
@@ -1195,7 +1328,7 @@ def _run_task(task: dict):
 
                 up_stop = threading.Event()
 
-                def _up_monitor(_fid=f["id"], _size=size, _tid=tid,
+                def _up_monitor(_fid=f["id"], _size=upload_size, _tid=tid,
                                 _up=up, _stop=up_stop):
                     samples = [(time.time(), 0)]
                     while not _stop.wait(1.0):
@@ -1221,7 +1354,12 @@ def _run_task(task: dict):
                                           name="cross-up-speed")
                 mon_up.start()
                 try:
-                    tgt.upload(str(cached), parent, pre_md5=md5, pre_sha1=sha1,
+                    # 本地命中的文件不是来源盘原件，不能用来源盘 hash 预判；
+                    # 留空让上传器按本地文件实时计算，避免内容不同被误秒传。
+                    _pre_md5 = "" if local_hit else md5
+                    _pre_sha1 = "" if local_hit else sha1
+                    tgt.upload(str(upload_src), parent, pre_md5=_pre_md5,
+                               pre_sha1=_pre_sha1,
                                allow_instant=True, should_cancel=_fc,
                                on_progress=_on_prog, on_bytes=_on_bytes,
                                up_info=up_info, on_stage=_on_stage)
@@ -1246,8 +1384,13 @@ def _run_task(task: dict):
                 db.bump_cross_dirs(tid, rel, failed=1)
             finally:
                 try:
-                    if cached.exists():
+                    if cached is not None and cached.exists():
                         cached.unlink()
+                except Exception:
+                    pass
+                try:
+                    if upload_alias is not None and upload_alias.is_symlink():
+                        upload_alias.unlink()
                 except Exception:
                     pass
                 db.update_cross_task(tid, speed=0)

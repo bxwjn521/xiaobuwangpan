@@ -6820,8 +6820,10 @@ function pickOtherCloudDrive(exceptId, onPick){
 }
 
 /* ---------- 云端目录选择弹窗（样式同 NAS 目录选择器） ---------- */
-function pickCloudDir(drive, onPick, title){
+function pickCloudDir(drive, onPick, title, opts){
   if(!drive){ showToast('请先选择网盘', 'warning'); return; }
+  opts = opts || {};
+  var showLocalDir = !!opts.localDir;
   var oldMask = document.getElementById('cloudPickerModal');
   if(oldMask && oldMask.parentNode) oldMask.parentNode.removeChild(oldMask);
   var stack = [{id: '0', name: '根目录'}];
@@ -6842,7 +6844,11 @@ function pickCloudDir(drive, onPick, title){
     + '<div id="cpUpWrap"></div>'
     + '<div class="nas-list ' + (isIcon ? 'mode-icon' : 'mode-list') + '" id="cpList"></div>'
     + '</div></div>'
-    + '<div class="modal-foot"><button class="btn" type="button" id="cpCancel">取消</button><button class="btn primary" type="button" id="cpOk">选择当前目录</button></div>'
+    + '<div class="modal-foot"' + (showLocalDir ? ' style="align-items:center"' : '') + '>'
+    + (showLocalDir
+        ? '<label class="cp-local-dir" style="display:inline-flex;align-items:center;gap:6px;margin-right:auto;cursor:pointer;font-size:13px;color:#333"><input type="checkbox" id="cpLocalDir" style="margin:0;cursor:pointer"><span id="cpLocalText">本地目录</span></label>'
+        : '')
+    + '<button class="btn" type="button" id="cpCancel">取消</button><button class="btn primary" type="button" id="cpOk">选择当前目录</button></div>'
     + '</div>';
   document.body.appendChild(mask);
   mask.classList.add('active');
@@ -6962,6 +6968,12 @@ function pickCloudDir(drive, onPick, title){
     }).catch(function(e){ if(seq !== loadSeq) return; loading = false; items = []; render(); showToast(String(e), 'danger'); });
   }
 
+  if(showLocalDir){
+    var localTip = '勾选后，哈希值未命中时优先在所选本地目录查找同名文件直接上传，找不到再从来源网盘下载中转';
+    bindHoverTip(document.getElementById('cpLocalDir'), localTip);
+    bindHoverTip(document.getElementById('cpLocalText'), localTip);
+  }
+
   mask.querySelector('.modal-x').onclick = close;
   document.getElementById('cpCancel').onclick = close;
   document.getElementById('cpOk').onclick = function(){
@@ -6969,8 +6981,20 @@ function pickCloudDir(drive, onPick, title){
     var names = stack.map(function(x){ return x.name; });
     if(selected) names.push(selected.name);
     var path = names.join('/').replace(/\/{2,}/g, '/');
-    if(typeof onPick === 'function') onPick(String(target.id || '0'), path);
-    close();
+    var localCb = showLocalDir ? document.getElementById('cpLocalDir') : null;
+    var wantLocal = !!(localCb && localCb.checked);
+    var done = function(localDir){
+      if(typeof onPick === 'function') onPick(String(target.id || '0'), path, localDir || '');
+      close();
+    };
+    if(wantLocal){
+      if(typeof pickNasDir !== 'function'){ showToast('本地目录选择器不可用', 'danger'); return; }
+      close();
+      pickNasDir(function(lp){ done(lp); },
+                 {title: '选择本地目录', okText: '选择'});
+      return;
+    }
+    done('');
   };
 
   var cpl = document.getElementById('cpList');
